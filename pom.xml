@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- Maven 项目对象模型（POM）根配置 -->
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <!-- POM 模型版本，Maven 2/3 固定为 4.0.0 -->
+    <modelVersion>4.0.0</modelVersion>
+
+    <!-- 继承 Spring Boot 官方父工程：统一管理依赖版本、插件默认配置和编码格式 -->
+    <parent>
+        <groupId>org.springframework.boot</groupId>
+        <artifactId>spring-boot-starter-parent</artifactId>
+        <version>4.2.0</version>
+        <!-- 空标签表示从远程仓库/本地仓库解析父 POM，不从上层目录查找 -->
+        <relativePath/>
+    </parent>
+
+    <!-- 当前项目的 GAV 坐标（组织标识、模块名、版本号） -->
+    <groupId>com.ebpm</groupId>
+    <artifactId>java-platform-service</artifactId>
+    <version>0.0.1-SNAPSHOT</version>
+    <name>java-platform-service</name>
+    <description>java-platform-service</description>
+
+    <!-- 自定义构建属性 -->
+    <properties>
+        <!-- 指定项目编译与运行目标的 JDK 版本为 Java 21 -->
+        <java.version>21</java.version>
+    </properties>
+
+    <!-- 项目依赖列表（版本号由上面的 spring-boot-starter-parent 统一托管） -->
+    <dependencies>
+        <!-- Spring Data JPA + Hibernate：用于对象关系映射和数据库增删改查 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa</artifactId>
+        </dependency>
+
+        <!-- Spring Data Redis：用于连接和操作 Redis 缓存 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis</artifactId>
+        </dependency>
+
+        <!-- Spring Web MVC（含内嵌 Tomcat 和 Jackson）：用于提供 HTTP/REST 接口 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+
+        <!-- Spring Boot 开发者工具：支持代码修改后自动热重启（仅运行时生效且不传递） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-devtools</artifactId>
+            <scope>runtime</scope>
+            <optional>true</optional>
+        </dependency>
+
+        <!-- PostgreSQL JDBC 数据库驱动（仅运行和测试阶段需要，编译期不直接依赖） -->
+        <dependency>
+            <groupId>org.postgresql</groupId>
+            <artifactId>postgresql</artifactId>
+            <scope>runtime</scope>
+        </dependency>
+
+        <!-- Lombok：编译期自动生成 getter/setter/构造器/日志等样板代码 -->
+        <dependency>
+            <groupId>org.projectlombok</groupId>
+            <artifactId>lombok</artifactId>
+            <!-- optional=true 表示其他模块依赖本项目时不会传递引入 Lombok -->
+            <optional>true</optional>
+        </dependency>
+
+        <!-- 以下三个为测试专用依赖（scope=test，仅在运行测试时生效，不会打进最终 jar 包） -->
+        <!-- JPA 模块测试支持 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-jpa-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Redis 模块测试支持 -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-data-redis-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+        <!-- Web MVC 接口测试支持（如 MockMvc） -->
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc-test</artifactId>
+            <scope>test</scope>
+        </dependency>
+    </dependencies>
+
+    <!-- Maven 构建与打包配置 -->
+    <build>
+        <plugins>
+            <!-- Maven 编译插件：配置注解处理器路径，确保编译时能正确触发 Lombok -->
+            <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-compiler-plugin</artifactId>
+                <configuration>
+                    <annotationProcessorPaths>
+                        <path>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </path>
+                    </annotationProcessorPaths>
+                </configuration>
+            </plugin>
+
+            <!-- Spring Boot 打包插件：用于生成可直接 java -jar 运行的可执行 fat jar，并写入构建元信息 -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>build-info</goal>
+                        </goals>
+                    </execution>
+                </executions>
+                <configuration>
+                    <!-- 打包时排除 Lombok（它只在编译期有用，运行时不需要打进 jar） -->
+                    <excludes>
+                        <exclude>
+                            <groupId>org.projectlombok</groupId>
+                            <artifactId>lombok</artifactId>
+                        </exclude>
+                    </excludes>
+                </configuration>
+            </plugin>
+        </plugins>
+    </build>
+</project>

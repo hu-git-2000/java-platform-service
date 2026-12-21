@@ -1,0 +1,1411 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>eBPM Agent 记忆工作台 · V2 M1</title>
+    <style>
+        :root {
+            --ink: #162d26;
+            --muted: #556b62;
+            --green: #087c58;
+            --green-dark: #066144;
+            --mint: #e5f6ed;
+            --pale: #f4faf6;
+            --line: #d6e4dc;
+            --warn-bg: #fff6df;
+            --warn-ink: #8a5604;
+            --purple-bg: #f1edff;
+            --purple-ink: #5d3fa3;
+            --blue-bg: #e7f3ff;
+            --blue-ink: #225c94;
+            --red-bg: #fdecec;
+            --red-ink: #a62626;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            background: #eef5f0;
+            color: var(--ink);
+            font: 14px/1.6 -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", sans-serif;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            overflow: hidden;
+        }
+        button, select, input, textarea { font: inherit; color: inherit; }
+        button { cursor: pointer; border: 1px solid var(--line); background: #fff; border-radius: 8px; padding: 6px 12px; transition: all .15s; }
+        button:hover:not(:disabled) { border-color: var(--green); color: var(--green); background: #f8fffa; }
+        button.primary { background: var(--green); border-color: var(--green); color: #fff; font-weight: 600; }
+        button.primary:hover:not(:disabled) { background: var(--green-dark); color: #fff; }
+        button.danger { color: var(--red-ink); border-color: #f3c6c6; background: #fff9f9; }
+        button.danger:hover { background: var(--red-bg); border-color: var(--red-ink); }
+        button.sm { padding: 3px 9px; font-size: 12px; border-radius: 6px; }
+        button:disabled { opacity: .55; cursor: not-allowed; }
+        select, input, textarea {
+            border: 1px solid var(--line);
+            border-radius: 8px;
+            padding: 6px 10px;
+            background: #fff;
+            outline: none;
+        }
+        select:focus, input:focus, textarea:focus { border-color: var(--green); box-shadow: 0 0 0 3px #087c581a; }
+
+        /* 顶部环境与身份控制栏 */
+        .topbar {
+            background: #fff;
+            border-bottom: 1px solid var(--line);
+            padding: 10px 16px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
+            z-index: 10;
+        }
+        .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; font-size: 16px; }
+        .brand-badge { background: var(--mint); color: var(--green); padding: 2px 8px; border-radius: 6px; font-size: 12px; }
+        .env-bar { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+        .env-group { display: flex; align-items: center; gap: 6px; background: var(--pale); border: 1px solid var(--line); border-radius: 9px; padding: 4px 10px; font-size: 13px; }
+        .env-group label { color: var(--muted); font-weight: 600; font-size: 12px; }
+        .toggle-label { display: flex; align-items: center; gap: 5px; cursor: pointer; font-weight: 600; font-size: 13px; }
+        .pill { display: inline-flex; align-items: center; gap: 4px; padding: 2px 8px; border-radius: 99px; font-size: 12px; font-weight: 600; }
+        .pill.green { background: var(--mint); color: var(--green); }
+        .pill.warn { background: var(--warn-bg); color: var(--warn-ink); }
+        .pill.purple { background: var(--purple-bg); color: var(--purple-ink); }
+        .pill.blue { background: var(--blue-bg); color: var(--blue-ink); }
+        .pill.red { background: var(--red-bg); color: var(--red-ink); }
+
+        /* 三栏主工作区 */
+        .workspace {
+            flex: 1;
+            min-height: 0;
+            display: grid;
+            grid-template-columns: 260px 1fr 440px;
+            gap: 10px;
+            padding: 10px;
+        }
+        .panel {
+            background: #fff;
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            display: flex;
+            flex-direction: column;
+            min-height: 0;
+            overflow: hidden;
+        }
+        .panel-head {
+            padding: 11px 14px;
+            border-bottom: 1px solid var(--line);
+            background: #fbfdfb;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+            font-weight: 700;
+        }
+        .panel-body { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; }
+
+        /* 左栏：会话列表 */
+        .session-item {
+            border: 1px solid transparent;
+            border-radius: 10px;
+            padding: 9px 10px;
+            margin-bottom: 6px;
+            cursor: pointer;
+            background: var(--pale);
+        }
+        .session-item:hover { border-color: #9ec8b3; }
+        .session-item.active { background: var(--mint); border-color: var(--green); }
+        .session-title { font-weight: 600; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+        .session-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 4px; font-size: 11px; color: var(--muted); }
+        .quick-box { border-top: 1px solid var(--line); padding: 10px 12px; background: #fafdfb; }
+        .quick-box h4 { margin: 0 0 8px; font-size: 12px; color: var(--muted); }
+        .quick-btn { width: 100%; text-align: left; font-size: 12px; padding: 6px 8px; margin-bottom: 5px; background: #fff; line-height: 1.4; }
+
+        /* 中栏：短期记忆条 + 对话流 + 输入区 */
+        .short-bar {
+            background: var(--pale);
+            border-bottom: 1px solid var(--line);
+            padding: 8px 14px;
+            font-size: 12px;
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+        .short-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+        .ticket-chip { background: #fff; border: 1px solid #b8d8c8; color: var(--green); padding: 1px 7px; border-radius: 6px; font-family: Consolas, monospace; font-weight: 600; }
+        .summary-box { background: var(--warn-bg); color: var(--warn-ink); padding: 5px 9px; border-radius: 7px; border: 1px solid #f2dca6; }
+
+        .chat-feed { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
+        .msg { display: flex; gap: 10px; max-width: 92%; }
+        .msg.user { align-self: flex-end; flex-direction: row-reverse; }
+        .avatar {
+            width: 32px; height: 32px; border-radius: 50%; flex-shrink: 0;
+            display: grid; place-items: center; font-weight: 700; font-size: 12px;
+            background: var(--mint); color: var(--green);
+        }
+        .msg.user .avatar { background: var(--green); color: #fff; }
+        .bubble {
+            padding: 10px 14px;
+            border-radius: 12px;
+            background: #f5f9f6;
+            border: 1px solid var(--line);
+            white-space: pre-wrap;
+            word-break: break-word;
+        }
+        .msg.user .bubble { background: var(--green); color: #fff; border-color: var(--green); }
+        .msg-tools { margin-top: 6px; display: flex; gap: 8px; align-items: center; font-size: 12px; color: var(--muted); }
+
+        .composer { border-top: 1px solid var(--line); padding: 10px 14px; background: #fbfdfb; display: flex; gap: 8px; align-items: flex-end; }
+        .composer textarea { flex: 1; resize: none; min-height: 44px; max-height: 120px; }
+
+        /* 右栏：记忆透视台 Tabs */
+        .tabs { display: flex; border-bottom: 1px solid var(--line); background: #fbfdfb; }
+        .tab { flex: 1; text-align: center; padding: 10px 6px; font-weight: 600; font-size: 13px; border: 0; border-radius: 0; border-bottom: 2px solid transparent; color: var(--muted); }
+        .tab.active { color: var(--green); border-bottom-color: var(--green); background: #fff; }
+
+        .card {
+            border: 1px solid var(--line);
+            border-radius: 10px;
+            padding: 10px 12px;
+            margin-bottom: 10px;
+            background: #fff;
+        }
+        .card-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; margin-bottom: 6px; }
+        .card-key { font-family: Consolas, monospace; font-weight: 700; font-size: 13px; }
+        .card-val { font-size: 13px; color: var(--ink); margin-bottom: 6px; }
+        .card-foot { font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; }
+
+        .form-box { background: var(--pale); border: 1px solid var(--line); border-radius: 10px; padding: 10px; margin-bottom: 12px; display: grid; gap: 7px; }
+        .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+
+        pre.codebox {
+            background: #14241e;
+            color: #d7f2e5;
+            padding: 10px;
+            border-radius: 8px;
+            font: 12px/1.55 Consolas, monospace;
+            white-space: pre-wrap;
+            word-break: break-word;
+            margin: 6px 0 0;
+            max-height: 280px;
+            overflow: auto;
+        }
+
+        /* 弹窗（工单实时库 / 模型配置） */
+        dialog {
+            border: 1px solid var(--line);
+            border-radius: 14px;
+            padding: 18px 20px;
+            width: min(680px, 92vw);
+            box-shadow: 0 20px 60px #0000002e;
+        }
+        dialog::backdrop { background: #10241c55; }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+        th, td { border-bottom: 1px solid var(--line); padding: 7px 8px; text-align: left; }
+        th { background: var(--pale); }
+
+        .mode-banner { padding: 6px 14px; font-size: 12px; border-bottom: 1px solid var(--line); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+        .mode-banner.normal { background: #fbfdfb; color: var(--muted); }
+        .mode-banner.readonly { background: var(--warn-bg); color: var(--warn-ink); }
+        .mode-banner.private { background: var(--purple-bg); color: var(--purple-ink); }
+
+        .result-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; align-items: center; }
+        .evidence-card { margin-top: 8px; border: 1px solid var(--line); border-radius: 10px; background: #fff; padding: 10px 12px; font-size: 12px; }
+        .evidence-head { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 6px; font-weight: 600; color: var(--ink); margin-bottom: 6px; }
+        .evidence-sub { color: var(--muted); margin-bottom: 6px; display: flex; flex-wrap: wrap; gap: 10px; }
+        .filter-fix-bar { margin-top: 8px; padding-top: 8px; border-top: 1px dashed var(--line); display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+        .filter-fix-bar select { font-size: 12px; padding: 3px 7px; }
+        .proof-list { margin-top: 6px; display: flex; flex-wrap: wrap; gap: 5px; font-size: 11px; color: var(--muted); }
+        .proof-tag { background: #f3f7f5; border: 1px solid var(--line); border-radius: 6px; padding: 2px 6px; font-family: Consolas, monospace; }
+        .proposal-preview { margin-top: 8px; border: 1px dashed #c8b6f2; background: var(--purple-bg); border-radius: 10px; padding: 9px 11px; font-size: 12px; color: var(--purple-ink); }
+        .turn-status-bar { display: none; align-items: center; justify-content: space-between; gap: 10px; padding: 7px 14px; background: var(--blue-bg); color: var(--blue-ink); border-top: 1px solid var(--line); font-size: 12px; }
+
+        @media (max-width: 1120px) {
+            .workspace { grid-template-columns: 220px 1fr 360px; }
+        }
+    </style>
+</head>
+<body>
+
+<!-- 顶部：身份切换 + V2 运行模式 + 实时上下文 -->
+<header class="topbar">
+    <div class="brand">
+        <span>eBPM Agent 记忆工作台</span>
+        <span id="modeBadge" class="brand-badge">V2 M1</span>
+        <span id="healthBadge" class="pill green">检查连接中...</span>
+    </div>
+    <div class="env-bar">
+        <div class="env-group">
+            <label>账号身份</label>
+            <select id="userSelect" style="display:none"></select>
+            <input id="bearerInput" type="password" placeholder="PROD Bearer Token" style="display:none;width:165px;font-size:12px;padding:3px 8px">
+            <span id="authStatusText" style="font-size:12px;color:var(--muted)">等待认证</span>
+            <span id="deptBadge" class="pill blue">权限加载中</span>
+        </div>
+
+        <div class="env-group">
+            <label>① 页面口径</label>
+            <select id="flowIdSelect">
+                <option value="">未选流程 (GLOBAL)</option>
+            </select>
+            <select id="periodSelect" title="时间范围 (page.period)">
+                <option value="ALL">全部时间 (ALL)</option>
+                <option value="CURRENT_MONTH">本月 (CURRENT_MONTH)</option>
+                <option value="CURRENT_QUARTER">本季度 (CURRENT_QUARTER)</option>
+            </select>
+            <select id="dateFieldSelect" title="时间口径字段 (page.dateField)">
+                <option value="CREATED_AT">创建时间 (CREATED_AT)</option>
+                <option value="DUE_AT">截止时间 (DUE_AT)</option>
+                <option value="CLOSED_AT">办结时间 (CLOSED_AT)</option>
+            </select>
+        </div>
+
+        <div class="env-group">
+            <label>运行模式</label>
+            <select id="modeSelect" title="NORMAL: 标准持久会话 | READ_ONLY: 暂停长期记忆 | PRIVATE: 无痕同步调用(no-store)">
+                <option value="NORMAL">NORMAL 正常对话</option>
+                <option value="READ_ONLY">READ_ONLY 暂停记忆写入</option>
+                <option value="PRIVATE">PRIVATE 临时无痕</option>
+            </select>
+            <select id="intentSelect" title="AUTO: 智能识别 | TICKETS: 限定实时工单范围">
+                <option value="AUTO">AUTO 智能理解</option>
+                <option value="TICKETS">TICKETS 仅查工单</option>
+            </select>
+        </div>
+
+        <button class="sm" id="ticketModalBtn" style="display:none" onclick="openTicketModal()">📋 实时工单 (<span id="openTicketCount">-</span>)</button>
+    </div>
+</header>
+
+<!-- 三栏主体 -->
+<main class="workspace">
+    <!-- 左栏：V2 会话列表 -->
+    <aside class="panel">
+        <div class="panel-head">
+            <span>② V2 会话列表</span>
+            <button class="primary sm" onclick="createNewSession()">+ 新会话</button>
+        </div>
+        <div class="panel-body" id="sessionList"></div>
+        <div class="quick-box">
+            <h4>💬 自由表达与核心保障</h4>
+            <div style="font-size:12px;color:var(--muted);line-height:1.55">
+                支持自由提问、连续追问与多轮条件澄清；实时工单总数与列表完全受控于业务网关与权限快照。
+            </div>
+        </div>
+    </aside>
+
+    <!-- 中栏：对话主区 -->
+    <section class="panel">
+        <div class="panel-head">
+            <span>💬 对话交互区 · <code id="currentSessionBadge">新会话(v0)</code></span>
+            <button class="sm" id="archiveBtn" disabled onclick="startSessionArchive()">📦 发起归档</button>
+        </div>
+        <div id="modeBanner" class="mode-banner normal">
+            <span id="modeBannerText">当前为 NORMAL 模式：支持多轮会话持久化与服务端 Turn 异步调度。</span>
+            <button class="sm" id="clearPrivateBtn" style="display:none" onclick="clearPrivateFeed()">清空临时对话</button>
+        </div>
+        <div class="short-bar">
+            <div class="short-row">
+                <b>② 短期焦点工单 (working_state)：</b>
+                <span id="focusTicketsBar">暂无</span>
+            </div>
+            <div class="short-row" id="activeFiltersRow" style="display:none">
+                <b>筛选状态：</b>
+                <span id="activeFiltersBar"></span>
+            </div>
+            <div id="pendingQuestionBar" class="summary-box" style="display:none"></div>
+        </div>
+        <div class="chat-feed" id="chatFeed"></div>
+        <div class="turn-status-bar" id="turnStatusBar">
+            <span id="turnStatusText">Turn 执行中...</span>
+            <button class="sm danger" id="cancelTurnBtn" onclick="cancelActiveTurn()">⏹ 取消本轮</button>
+        </div>
+        <div class="composer">
+            <textarea id="msgInput" placeholder="输入业务问题、继续追问或补充条件（Ctrl+Enter 或点发送）..."></textarea>
+            <button class="primary" id="sendBtn" onclick="sendMessage()">发送</button>
+        </div>
+    </section>
+
+    <!-- 右栏：V2 能力与执行透视台 -->
+    <aside class="panel">
+        <div class="tabs">
+            <button class="tab active" data-tab="trace" onclick="switchTab('trace')">🔬 本轮 Evidence / Trace</button>
+            <button class="tab" data-tab="capabilities" onclick="switchTab('capabilities')">🧩 授权能力与数据源</button>
+            <button class="tab" data-tab="memories" onclick="switchTab('memories')">③ 记忆与提案工作台</button>
+        </div>
+
+        <!-- Tab 1: V2 Turn 结果透视 -->
+        <div class="panel-body tab-pane" id="tab-trace">
+            <div id="traceView" style="color:var(--muted)">发送一轮对话，或点击消息下方的「查看 Result JSON」即可检查结果来源、校验 Proof 与会话版本变化。</div>
+        </div>
+
+        <!-- Tab 2: /api/v2/capabilities -->
+        <div class="panel-body tab-pane" id="tab-capabilities" style="display:none">
+            <div id="capabilityView" style="color:var(--muted)">正在加载 V2 能力清单与数据源状态...</div>
+        </div>
+
+        <!-- Tab 3: M2 长期记忆与提案工作台 -->
+        <div class="panel-body tab-pane" id="tab-memories" style="display:none">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+                <span style="font-size:12px;color:var(--muted)" id="memoryEpochBadge">记忆代次: -</span>
+                <button class="sm" onclick="refreshMemories()">🔄 刷新工作台</button>
+            </div>
+            <div id="memoriesView" style="color:var(--muted)">正在加载个人记忆与待确认提案...</div>
+        </div>
+    </aside>
+</main>
+
+<!-- 实时演示工单查看弹窗（仅 DEMO 模式可见） -->
+<dialog id="ticketDialog">
+    <div style="display:flex;justify-content:space-between;align-items:center">
+        <h3 style="margin:0">实时演示工单库 (DEMO biz_ticket)</h3>
+        <button class="sm" onclick="document.getElementById('ticketDialog').close()">关闭</button>
+    </div>
+    <p style="color:var(--muted);font-size:13px;margin:6px 0">
+        当前身份只能看到授权部门的演示工单；M1 所有业务数字必须经实时网关按权限查询后返回。
+    </p>
+    <div id="demoActionsBar" style="display:none;gap:8px;margin-bottom:8px">
+        <button class="primary sm" onclick="simulateComplete()">✅ 模拟办结 2 条演示工单</button>
+        <button class="sm" onclick="resetTickets()">🔄 重置演示工单为 OPEN</button>
+    </div>
+    <table>
+        <thead><tr><th>工单号</th><th>流程</th><th>环节</th><th>部门</th><th>负责人</th><th>滞后</th><th>状态</th></tr></thead>
+        <tbody id="ticketTableBody"></tbody>
+    </table>
+</dialog>
+
+<script>
+    const state = {
+        userId: '',
+        bearerToken: '',
+        epoch: 0,
+        sessionId: null,
+        sessionVersion: 0,
+        activeTurnId: null,
+        activeCancelKey: null,
+        pendingSubmit: null,
+        retryGeneration: 0,
+        retryButtons: [],
+        pollTimer: null,
+        pollFailures: 0,
+        privateAbortController: null,
+        renderedTurnIds: new Set(),
+        resultsByIdx: [],
+        privateMessages: [],
+        flows: [],
+        selectedTicketIds: [],
+        demoEnabled: false,
+        allowDevHeader: false,
+        schemaReady: false,
+        v2SchemaReady: false
+    };
+
+    const TRACE_PLACEHOLDER = '发送一轮对话，或点击消息下方的「查看 Result JSON」即可检查结果来源、校验 Proof 与会话版本变化。';
+
+    function clearTraceInspector() {
+        state.resultsByIdx = [];
+        document.getElementById('traceView').innerHTML = `<div style="color:var(--muted)">${TRACE_PLACEHOLDER}</div>`;
+    }
+
+    const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+
+    function newIdempotencyKey() {
+        if (window.crypto && typeof window.crypto.randomUUID === 'function') {
+            return window.crypto.randomUUID();
+        }
+        return 'idem_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 12);
+    }
+
+    async function api(path, opts = {}) {
+        const headers = { ...(opts.headers || {}) };
+        if (state.bearerToken) {
+            headers['Authorization'] = 'Bearer ' + state.bearerToken;
+        } else if (state.allowDevHeader && state.userId) {
+            headers['X-User-Id'] = state.userId;
+        }
+        if (opts.body && !headers['Content-Type']) {
+            headers['Content-Type'] = 'application/json; charset=utf-8';
+        }
+        const res = await fetch(path, { ...opts, headers });
+        const text = await res.text();
+        let data = null;
+        try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+        if (!res.ok) {
+            const msg = (data && (data.message || data.detail || data.error)) || ('HTTP ' + res.status);
+            const code = data && data.code ? `[${data.code}] ` : '';
+            throw new Error(code + msg);
+        }
+        return data;
+    }
+
+    function stopPolling() {
+        if (state.pollTimer) {
+            clearTimeout(state.pollTimer);
+            state.pollTimer = null;
+        }
+    }
+
+    // 切换账号、会话或新建会话时使所有旧的同键重发按钮失效，避免把旧请求发到新上下文
+    function invalidatePendingRetries() {
+        state.retryGeneration += 1;
+        state.pendingSubmit = null;
+        (state.retryButtons || []).forEach(b => {
+            if (b && !b.disabled) {
+                b.disabled = true;
+                b.textContent = '已失效（已切换账号或会话）';
+            }
+        });
+        state.retryButtons = [];
+    }
+
+    function abortInFlightPrivate(bumpEpoch = false) {
+        const hadPending = Boolean(state.privateAbortController);
+        if (bumpEpoch || hadPending) {
+            state.epoch += 1;
+        }
+        if (state.privateAbortController) {
+            try { state.privateAbortController.abort(); } catch {}
+            state.privateAbortController = null;
+        }
+        if (hadPending || bumpEpoch) {
+            const btn = document.getElementById('sendBtn');
+            if (btn) {
+                btn.disabled = false;
+                btn.textContent = '发送';
+            }
+        }
+    }
+
+    function updateTurnBar(visible, text = '') {
+        const bar = document.getElementById('turnStatusBar');
+        bar.style.display = visible ? 'flex' : 'none';
+        if (text) document.getElementById('turnStatusText').textContent = text;
+    }
+
+    function updateModeBanner() {
+        const mode = document.getElementById('modeSelect').value;
+        const banner = document.getElementById('modeBanner');
+        const txt = document.getElementById('modeBannerText');
+        const clearBtn = document.getElementById('clearPrivateBtn');
+        banner.className = 'mode-banner ' + (mode === 'PRIVATE' ? 'private' : (mode === 'READ_ONLY' ? 'readonly' : 'normal'));
+        clearBtn.style.display = mode === 'PRIVATE' ? 'inline-block' : 'none';
+        if (mode === 'PRIVATE') {
+            txt.textContent = '当前为 PRIVATE 无痕模式：同步调用 /api/v2/private-turns（Cache-Control: no-store），不写入会话与长期记忆库。';
+            renderPrivateFeed();
+        } else if (mode === 'READ_ONLY') {
+            txt.textContent = '当前为 READ_ONLY 模式：保留会话持久化，但本轮禁止生成长期记忆提案。';
+            if (state.sessionId) loadCurrentSession(); else renderEmptySessionFeed();
+        } else {
+            txt.textContent = '当前为 NORMAL 模式：支持服务端异步 Turn 执行、会话版本并发保护与实时证据核验。';
+            if (state.sessionId) loadCurrentSession(); else renderEmptySessionFeed();
+        }
+    }
+
+    function renderFlowOptions(flows) {
+        state.flows = flows || [];
+        const select = document.getElementById('flowIdSelect');
+        const prev = select.value;
+        select.innerHTML = '<option value="">未选流程 (GLOBAL)</option>' +
+            state.flows.map(f => `<option value="${esc(f.flowId)}">${esc(f.flowId)} ${esc(f.flowName || '')}</option>`).join('');
+        if ([...select.options].some(o => o.value === prev)) {
+            select.value = prev;
+        }
+    }
+
+    function renderCapabilitiesPanel(capData) {
+        const el = document.getElementById('capabilityView');
+        if (!capData) {
+            el.innerHTML = '<div style="color:var(--muted)">暂未获取到 V2 能力清单（空库或未认证）。</div>';
+            return;
+        }
+        const caps = capData.capabilities || [];
+        const flows = capData.flows || [];
+        el.innerHTML = `
+            <div class="card">
+                <div class="card-top">
+                    <span class="card-key">主体与实时业务网关</span>
+                    <span class="pill ${capData.sourceAvailable ? 'green' : 'red'}">${esc(capData.sourceType)} · ${capData.sourceAvailable ? '在线' : '不可用'}</span>
+                </div>
+                <div style="font-size:12px;color:var(--muted)">
+                    租户: <code>${esc(capData.tenantId)}</code> | 账号: <b>${esc(capData.displayName)}</b> (<code>${esc(capData.userId)}</code>)<br>
+                    可见部门: <code>${esc((capData.allowedDepts || []).join(', ') || '无')}</code> | 授权流程: <b>${flows.length}</b> 个
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-key">已启用运行时能力 (${caps.length})</div>
+                <div style="display:flex;flex-wrap:wrap;gap:6px;margin-top:8px">
+                    ${caps.map(c => `<span class="proof-tag">${esc(typeof c === 'string' ? c : (c.code || JSON.stringify(c)))}</span>`).join('')
+                        || '<span style="font-size:12px;color:var(--muted)">暂无注册能力</span>'}
+                </div>
+            </div>`;
+    }
+
+    async function refreshAll() {
+        try {
+            const health = await fetch('/api/health').then(r => r.json());
+            state.demoEnabled = Boolean(health.demoEnabled);
+            state.allowDevHeader = Boolean(health.allowDevHeader);
+            state.schemaReady = Boolean(health.schemaReady);
+            state.v2SchemaReady = Boolean(health.v2SchemaReady);
+
+            document.getElementById('modeBadge').textContent = state.demoEnabled ? 'DEMO · V2 M1' : 'PROD 安全基线';
+            document.getElementById('healthBadge').textContent = state.v2SchemaReady
+                ? (state.schemaReady ? `V2 就绪 · ${health.tickets} 演示工单` : 'V2 就绪 · PROD 业务网关')
+                : 'PG 在线 · 未建 V2 表';
+
+            document.getElementById('ticketModalBtn').style.display = (state.demoEnabled && state.schemaReady) ? 'inline-block' : 'none';
+            document.getElementById('demoActionsBar').style.display = state.demoEnabled ? 'flex' : 'none';
+
+            const userSelect = document.getElementById('userSelect');
+            const bearerInput = document.getElementById('bearerInput');
+            const authStatusText = document.getElementById('authStatusText');
+            if (state.demoEnabled && state.schemaReady && state.allowDevHeader) {
+                const demoUsers = await fetch('/api/demo/users').then(r => r.ok ? r.json() : []);
+                if (demoUsers.length) {
+                    userSelect.innerHTML = demoUsers.map(u => `<option value="${esc(u.userId)}">${esc(u.displayName)}</option>`).join('');
+                    if (!state.userId || !demoUsers.some(u => u.userId === state.userId)) {
+                        state.userId = demoUsers[0].userId;
+                    }
+                    userSelect.value = state.userId;
+                    userSelect.style.display = 'inline-block';
+                    bearerInput.style.display = 'none';
+                    authStatusText.style.display = 'none';
+                }
+            } else {
+                userSelect.style.display = 'none';
+                userSelect.innerHTML = '';
+                bearerInput.style.display = state.v2SchemaReady ? 'inline-block' : 'none';
+                authStatusText.style.display = 'inline';
+                authStatusText.textContent = state.demoEnabled ? '等待演示库就绪' : 'PROD Bearer 鉴权';
+            }
+
+            if (!state.v2SchemaReady || (state.demoEnabled && !state.userId) || (!state.allowDevHeader && !state.bearerToken)) {
+                document.getElementById('deptBadge').textContent = state.v2SchemaReady ? '等待认证' : '未建 V2 表';
+                renderFlowOptions([]);
+                renderSessions([]);
+                renderCapabilitiesPanel(null);
+                renderEmptySessionFeed();
+                return;
+            }
+
+            const [capData, sessions] = await Promise.all([
+                api('/api/v2/capabilities'),
+                api('/api/v2/sessions')
+            ]);
+            document.getElementById('deptBadge').textContent = '可见部门: ' + ((capData.allowedDepts || []).join(', ') || '无');
+            renderFlowOptions(capData.flows || []);
+            renderCapabilitiesPanel(capData);
+            renderSessions(sessions);
+            refreshMemories();
+
+            if (state.demoEnabled && state.schemaReady) {
+                try {
+                    const tRes = await api('/api/demo/tickets?status=OPEN');
+                    document.getElementById('openTicketCount').textContent = tRes.count;
+                } catch {
+                    document.getElementById('openTicketCount').textContent = '-';
+                }
+            }
+
+            if (document.getElementById('modeSelect').value !== 'PRIVATE') {
+                if (state.sessionId) {
+                    await loadCurrentSession();
+                } else {
+                    renderEmptySessionFeed();
+                }
+            }
+        } catch (e) {
+            document.getElementById('deptBadge').textContent = '未鉴权或未就绪';
+            console.warn('refreshAll skipped or failed:', e.message);
+        }
+    }
+
+    function updateArchiveButton(archiveState = 'ACTIVE') {
+        const btn = document.getElementById('archiveBtn');
+        if (!btn) return;
+        const mode = document.getElementById('modeSelect').value;
+        if (!state.sessionId || mode === 'PRIVATE' || state.activeTurnId) {
+            btn.disabled = true;
+            btn.textContent = '📦 发起归档';
+            return;
+        }
+        if (archiveState === 'ARCHIVING') {
+            btn.disabled = true;
+            btn.textContent = '⏳ 归档中...';
+        } else if (archiveState === 'READY') {
+            btn.disabled = false;
+            btn.textContent = '✅ 已归档 (可重归档)';
+        } else if (archiveState === 'ERROR') {
+            btn.disabled = false;
+            btn.textContent = '⚠️ 归档失败 (重试)';
+        } else {
+            btn.disabled = false;
+            btn.textContent = '📦 发起归档';
+        }
+    }
+
+    async function startSessionArchive() {
+        if (!state.sessionId) return;
+        const sid = state.sessionId;
+        const btn = document.getElementById('archiveBtn');
+        if (btn) {
+            btn.disabled = true;
+            btn.textContent = '⏳ 发起中...';
+        }
+        try {
+            const receipt = await api('/api/v2/sessions/' + encodeURIComponent(sid) + '/archive', {
+                method: 'POST',
+                headers: { 'Idempotency-Key': newIdempotencyKey() },
+                body: JSON.stringify({ expectedSessionVersion: state.sessionVersion })
+            });
+            updateArchiveButton(receipt.state || 'ARCHIVING');
+            pollArchiveStatus(sid);
+        } catch (e) {
+            alert('发起归档失败：' + e.message);
+            updateArchiveButton('ACTIVE');
+        }
+    }
+
+    async function pollArchiveStatus(sid) {
+        if (state.sessionId !== sid) return;
+        try {
+            const st = await api('/api/v2/sessions/' + encodeURIComponent(sid) + '/archive');
+            if (state.sessionId !== sid) return;
+            updateArchiveButton(st.state);
+            if (st.state === 'ARCHIVING') {
+                setTimeout(() => pollArchiveStatus(sid), 1000);
+            } else {
+                renderSessions(await api('/api/v2/sessions'));
+            }
+        } catch {
+            if (state.sessionId === sid) {
+                updateArchiveButton('ACTIVE');
+            }
+        }
+    }
+
+    async function refreshMemories() {
+        const view = document.getElementById('memoriesView');
+        const epochBadge = document.getElementById('memoryEpochBadge');
+        if (!view) return;
+        try {
+            const wb = await api('/api/v2/memories');
+            if (epochBadge) epochBadge.textContent = '记忆代次: e' + (wb.memoryEpoch ?? 1);
+            const pending = wb.pendingProposals || [];
+            const memories = wb.memories || [];
+            const audits = wb.recentAudits || [];
+
+            const pendingHtml = pending.length ? pending.map(p => `
+                <div class="card">
+                    <div class="card-top">
+                        <span class="card-key">${esc(p.operation)} · ${esc(p.memoryType)} · ${esc(p.key)}</span>
+                        <span class="pill warn">待确认 (v${p.expectedMemoryVersion})</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--muted);line-height:1.5">
+                        范围: <code>${esc(p.scope)}</code> | 原值: <code>${esc(p.oldValue || '无')}</code> → 新值: <code>${esc(p.newValue || '撤销')}</code><br>
+                        依据摘录: 「${esc(p.sourceExcerpt)}」
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:8px">
+                        <button class="sm primary" onclick="decideProposal('${esc(p.proposalId)}','CONFIRM',${Number(p.expectedMemoryVersion)},this)">✅ 确认保存</button>
+                        <button class="sm danger" onclick="decideProposal('${esc(p.proposalId)}','REJECT',${Number(p.expectedMemoryVersion)},this)">❌ 拒绝</button>
+                    </div>
+                </div>`).join('') : '<div style="font-size:12px;color:var(--muted);margin-bottom:10px">暂无待确认提案</div>';
+
+            const memHtml = memories.length ? memories.map(m => `
+                <div class="card">
+                    <div class="card-top">
+                        <span class="card-key">${esc(m.type)} · ${esc(m.key)}</span>
+                        <span class="pill ${m.state === 'ACTIVE' ? 'green' : 'warn'}">${esc(m.state)} v${m.activeVersion}</span>
+                    </div>
+                    <div style="font-size:12px;color:var(--muted);line-height:1.5">
+                        作用域: <code>${esc(m.scopeKind)}:${esc(m.scopeId)}</code> | 当前值: <code>${esc(m.value || '-')}</code>
+                        ${m.targetFlowId ? `<br>目标流程: <code>${esc(m.targetFlowId)}</code> ${m.targetStageId ? '(' + esc(m.targetStageId) + ')' : ''}` : ''}
+                    </div>
+                    <div style="display:flex;gap:8px;margin-top:8px">
+                        <button class="sm danger" onclick="deleteMemoryItem('${esc(m.memoryId)}',${Number(m.activeVersion)},this)">🗑 删除记忆</button>
+                    </div>
+                </div>`).join('') : '<div style="font-size:12px;color:var(--muted);margin-bottom:10px">暂无已保存个人记忆</div>';
+
+            const auditHtml = audits.length ? `<div class="card">
+                <div class="card-key" style="margin-bottom:6px">近期记忆审计 (${audits.length})</div>
+                ${audits.slice(0, 8).map(a => `<div style="font-size:11px;color:var(--muted);line-height:1.5">
+                    <code>${esc(a.event)}</code> · ${esc(a.entityRef)} (${a.oldVersion ?? '-'} → ${a.newVersion ?? '-'})
+                </div>`).join('')}
+            </div>` : '';
+
+            view.innerHTML = `<div style="font-weight:600;font-size:12px;margin-bottom:6px">待确认提案 (${pending.length})</div>${pendingHtml}
+                <div style="font-weight:600;font-size:12px;margin:10px 0 6px">长期记忆条目 (${memories.length})</div>${memHtml}${auditHtml}`;
+        } catch (e) {
+            view.innerHTML = `<div style="color:var(--muted)">暂未加载记忆工作台：${esc(e.message)}</div>`;
+        }
+    }
+
+    async function decideProposal(proposalId, decision, expectedMemoryVersion, btnEl = null) {
+        if (btnEl) btnEl.disabled = true;
+        try {
+            const res = await api('/api/v2/proposals/' + encodeURIComponent(proposalId) + '/decision', {
+                method: 'POST',
+                headers: { 'Idempotency-Key': newIdempotencyKey() },
+                body: JSON.stringify({ decision, expectedMemoryVersion })
+            });
+            await refreshMemories();
+            if (btnEl && btnEl.parentElement) {
+                btnEl.parentElement.innerHTML = `<span class="pill ${res.state === 'CONFIRMED' ? 'green' : 'warn'}">${res.state === 'CONFIRMED' ? '✅ 已确认生效 (v' + res.newVersion + ')' : '❌ 已拒绝'}</span>`;
+            }
+        } catch (e) {
+            alert('处理提案失败：' + e.message);
+            if (btnEl) btnEl.disabled = false;
+        }
+    }
+
+    async function deleteMemoryItem(memoryId, expectedVersion, btnEl = null) {
+        if (btnEl) btnEl.disabled = true;
+        try {
+            await api('/api/v2/memories/' + encodeURIComponent(memoryId) + '?expectedVersion=' + encodeURIComponent(expectedVersion), {
+                method: 'DELETE'
+            });
+            await refreshMemories();
+        } catch (e) {
+            alert('删除记忆失败：' + e.message);
+            if (btnEl) btnEl.disabled = false;
+        }
+    }
+
+    function renderEmptySessionFeed() {
+        updateArchiveButton('ACTIVE');
+        document.getElementById('currentSessionBadge').textContent = state.sessionId
+            ? `${state.sessionId.slice(0, 8)}... (v${state.sessionVersion})`
+            : '新会话 (v0)';
+        renderWorkingBar(null);
+        const feed = document.getElementById('chatFeed');
+        feed.innerHTML = `<div style="text-align:center;color:var(--muted);margin-top:42px;line-height:1.8">
+            新会话已就绪（<code>expectedSessionVersion = 0</code>，首次发送后由服务端分配 UUID）。<br>
+            可在上方选择流程/时间口径，或在下方直接输入业务问题开始多轮交互。
+        </div>`;
+    }
+
+    async function loadCurrentSession() {
+        if (!state.sessionId) {
+            renderEmptySessionFeed();
+            return;
+        }
+        try {
+            const detail = await api('/api/v2/sessions/' + encodeURIComponent(state.sessionId));
+            state.sessionVersion = Number(detail.version || 0);
+            state.activeTurnId = detail.activeTurnId || null;
+            document.getElementById('currentSessionBadge').textContent =
+                `${String(detail.sessionId).slice(0, 8)}... (v${state.sessionVersion})`;
+            updateArchiveButton(detail.archiveState || 'ACTIVE');
+            renderWorkingBar(detail.workingState);
+            const feed = document.getElementById('chatFeed');
+            feed.innerHTML = '';
+            const msgs = detail.messages || [];
+            if (!msgs.length) {
+                renderEmptySessionFeed();
+            } else {
+                msgs.forEach(m => appendMessageBubble(m.role, m.content, null, m.mode));
+            }
+            if (state.activeTurnId) {
+                updateTurnBar(true, `检测到进行中的 Turn ${state.activeTurnId.slice(0, 8)}...，继续轮询结果`);
+                pollTurnStatus(state.activeTurnId, 800);
+            } else {
+                updateTurnBar(false);
+            }
+        } catch (e) {
+            console.warn('loadCurrentSession failed:', e.message);
+            state.sessionId = null;
+            state.sessionVersion = 0;
+            renderEmptySessionFeed();
+        }
+    }
+
+    function renderWorkingBar(ws) {
+        const focus = (ws && ws.focusTicketIds) || [];
+        state.selectedTicketIds = focus;
+        document.getElementById('focusTicketsBar').innerHTML = focus.length
+            ? focus.map(id => `<span class="ticket-chip">${esc(id)}</span>`).join('')
+            : '<span style="color:var(--muted)">暂无</span>';
+
+        const filtersRow = document.getElementById('activeFiltersRow');
+        const filters = (ws && ws.activeFilters) || {};
+        const filterEntries = Object.entries(filters).filter(([, v]) => v !== null && v !== undefined && String(v) !== '');
+        if (filterEntries.length || (ws && ws.lastScope)) {
+            filtersRow.style.display = 'flex';
+            const parts = [];
+            if (ws && ws.lastScope) parts.push(`scope=${ws.lastScope}`);
+            if (ws && ws.lastTotal !== null && ws.lastTotal !== undefined) parts.push(`lastTotal=${ws.lastTotal}`);
+            filterEntries.forEach(([k, v]) => parts.push(`${k}=${v}`));
+            document.getElementById('activeFiltersBar').innerHTML =
+                parts.map(p => `<span class="proof-tag">${esc(p)}</span>`).join(' ');
+        } else {
+            filtersRow.style.display = 'none';
+        }
+
+        const pBar = document.getElementById('pendingQuestionBar');
+        if (ws && ws.pending && ws.pending.question) {
+            pBar.style.display = 'block';
+            pBar.innerHTML = `<b>❓ 待澄清槽位 (${esc(ws.pending.missing || 'SCOPE')})：</b>${esc(ws.pending.question)}`;
+        } else {
+            pBar.style.display = 'none';
+        }
+    }
+
+    function renderEvidenceBlock(evidence) {
+        if (!evidence) return '';
+        const rows = evidence.rows || [];
+        const flowOpts = '<option value="">不变更流程</option>' +
+            state.flows.map(f => `<option value="${esc(f.flowId)}">${esc(f.flowId)} ${esc(f.flowName || '')}</option>`).join('');
+        const tableHtml = rows.length ? `
+            <table>
+                <thead><tr><th>工单号</th><th>流程</th><th>环节</th><th>状态</th><th>滞后</th><th>负责人</th><th>截止</th></tr></thead>
+                <tbody>
+                    ${rows.map(r => `<tr>
+                        <td><code>${esc(r.ticketId)}</code></td>
+                        <td>${esc(r.flowId)}</td>
+                        <td>${esc(r.stageId || '-')}</td>
+                        <td><span class="pill ${r.status === 'OPEN' ? 'warn' : 'green'}">${esc(r.status)}</span></td>
+                        <td>${r.overdueDays ?? '-'}</td>
+                        <td>${esc(r.ownerLabel || '-')}</td>
+                        <td>${esc(r.dueAt || '-')}</td>
+                    </tr>`).join('')}
+                </tbody>
+            </table>` : '';
+
+        return `<div class="evidence-card">
+            <div class="evidence-head">
+                <span>📊 实时证据 (${esc(evidence.source)} · ${esc(evidence.scope)})</span>
+                <span>总数: <b>${evidence.total ?? '-'}</b> / 展示: <b>${evidence.returned ?? rows.length}</b></span>
+            </div>
+            <div class="evidence-sub">
+                <span>筛选口径: <code>${esc(evidence.filterDisplay || '-')}</code></span>
+                <span>数据时点: <code>${esc(evidence.asOf || '-')}</code></span>
+                <span>规则版本: <code>${esc(evidence.ruleVersion || '-')}</code></span>
+            </div>
+            ${tableHtml}
+            <div class="filter-fix-bar">
+                <span style="color:var(--muted);font-weight:600">口径纠偏重查:</span>
+                <select data-fix="flow">${flowOpts}</select>
+                <select data-fix="period">
+                    <option value="ALL">全部时间</option>
+                    <option value="CURRENT_MONTH">本月</option>
+                    <option value="CURRENT_QUARTER">本季度</option>
+                </select>
+                <select data-fix="dateField">
+                    <option value="CREATED_AT">创建时间</option>
+                    <option value="DUE_AT">截止时间</option>
+                    <option value="CLOSED_AT">办结时间</option>
+                </select>
+                <button class="sm" onclick="rerunWithCorrectedFilters(this)">🔄 按修正口径重查</button>
+            </div>
+        </div>`;
+    }
+
+    function renderResultCard(resultObj) {
+        if (!resultObj) return '';
+        const verdictCls = resultObj.verdict === 'VERIFIED' || resultObj.verdict === 'OK' ? 'green'
+            : (resultObj.verdict === 'CLARIFY' || resultObj.verdict === 'EMPTY' ? 'warn'
+            : (resultObj.verdict === 'UNAVAILABLE' ? 'red' : 'blue'));
+        const metaBadges = `<div class="result-meta">
+            <span class="pill blue">${esc(resultObj.kind)}</span>
+            <span class="pill ${verdictCls}">${esc(resultObj.verdict)}</span>
+            ${resultObj.sessionVersion !== undefined && resultObj.sessionVersion !== null ? `<span class="proof-tag">v${resultObj.sessionVersion}</span>` : ''}
+            ${(resultObj.sourceRefs || []).map(r => `<span class="proof-tag">${esc(r)}</span>`).join('')}
+        </div>`;
+
+        const evidenceHtml = renderEvidenceBlock(resultObj.evidence);
+        const proposalHtml = resultObj.proposal ? `
+            <div class="proposal-preview">
+                <b>📝 长期记忆提案 (${esc(resultObj.proposal.operation)} · ${esc(resultObj.proposal.memoryType)})</b><br>
+                键: <code>${esc(resultObj.proposal.key)}</code> | 范围: <code>${esc(resultObj.proposal.scope)}</code><br>
+                变更: <code>${esc(resultObj.proposal.oldValue || '无')}</code> → <code>${esc(resultObj.proposal.newValue || '撤销')}</code><br>
+                依据: 「${esc(resultObj.proposal.sourceExcerpt || '-')}」
+                <div style="display:flex;gap:8px;margin-top:8px">
+                    <button class="sm primary" onclick="decideProposal('${esc(resultObj.proposal.proposalId)}','CONFIRM',${Number(resultObj.proposal.expectedMemoryVersion ?? 0)},this)">✅ 确认保存</button>
+                    <button class="sm danger" onclick="decideProposal('${esc(resultObj.proposal.proposalId)}','REJECT',${Number(resultObj.proposal.expectedMemoryVersion ?? 0)},this)">❌ 拒绝</button>
+                </div>
+            </div>` : '';
+        const proofsHtml = (resultObj.proofs && resultObj.proofs.length) ? `
+            <div class="proof-list">
+                ${resultObj.proofs.map(p => `<span class="proof-tag">${esc(p.sourceKind)}:${esc(p.ref)} (v${p.version})</span>`).join('')}
+            </div>` : '';
+
+        return metaBadges + evidenceHtml + proposalHtml + proofsHtml;
+    }
+
+    function appendMessageBubble(role, content, resultObj, modeTag = null, actionCfg = null) {
+        const feed = document.getElementById('chatFeed');
+        if (feed.firstElementChild && feed.firstElementChild.textContent.includes('新会话已就绪')) {
+            feed.innerHTML = '';
+        }
+        const wrap = document.createElement('div');
+        wrap.className = 'msg ' + (role === 'user' ? 'user' : 'assistant');
+
+        let extraHtml = '';
+        if (resultObj) {
+            const idx = state.resultsByIdx.push(resultObj) - 1;
+            extraHtml = renderResultCard(resultObj) + `
+                <div class="msg-tools">
+                    ${modeTag === 'PRIVATE' ? '<span class="pill purple">PRIVATE · no-store</span>' : ''}
+                    <button class="sm" onclick="showResultDetail(${idx})">🔍 查看 Result JSON</button>
+                </div>`;
+        } else if (modeTag === 'READ_ONLY') {
+            extraHtml = `<div class="msg-tools"><span class="pill warn">READ_ONLY</span></div>`;
+        } else if (modeTag === 'PRIVATE') {
+            extraHtml = `<div class="msg-tools"><span class="pill purple">PRIVATE · no-store</span></div>`;
+        }
+
+        const avatar = document.createElement('div');
+        avatar.className = 'avatar';
+        avatar.textContent = role === 'user' ? '你' : 'AI';
+        const bodyCol = document.createElement('div');
+        bodyCol.style.minWidth = '0';
+        bodyCol.style.maxWidth = '100%';
+        bodyCol.innerHTML = `<div class="bubble">${esc(content)}</div>${extraHtml}`;
+        let createdActionBtn = null;
+        if (actionCfg && actionCfg.label && typeof actionCfg.onClick === 'function') {
+            const tools = document.createElement('div');
+            tools.className = 'msg-tools';
+            const actionBtn = document.createElement('button');
+            actionBtn.className = actionCfg.className || 'sm primary';
+            actionBtn.textContent = actionCfg.label;
+            actionBtn.onclick = () => actionCfg.onClick(actionBtn);
+            tools.appendChild(actionBtn);
+            bodyCol.appendChild(tools);
+            createdActionBtn = actionBtn;
+        }
+        wrap.appendChild(avatar);
+        wrap.appendChild(bodyCol);
+        feed.appendChild(wrap);
+        feed.scrollTop = feed.scrollHeight;
+        return createdActionBtn;
+    }
+
+    function renderPrivateFeed() {
+        document.getElementById('currentSessionBadge').textContent = 'PRIVATE 无痕模式 (不落库)';
+        renderWorkingBar(null);
+        const feed = document.getElementById('chatFeed');
+        feed.innerHTML = '';
+        if (!state.privateMessages.length) {
+            feed.innerHTML = `<div style="text-align:center;color:var(--muted);margin-top:42px;line-height:1.8">
+                当前处于 <b>PRIVATE 临时无痕对话</b>（同步接口，<code>Cache-Control: no-store</code>）。<br>
+                服务端不写入会话、消息或长期记忆库，切换账号即清空本地临时记录。
+            </div>`;
+            return;
+        }
+        state.privateMessages.forEach(item => appendMessageBubble(item.role, item.content, item.resultObj, 'PRIVATE'));
+    }
+
+    function clearPrivateFeed() {
+        abortInFlightPrivate(true);
+        state.privateMessages = [];
+        clearTraceInspector();
+        if (document.getElementById('modeSelect').value === 'PRIVATE') {
+            renderPrivateFeed();
+        }
+    }
+
+    function buildPagePayload() {
+        const page = {};
+        const flowVal = document.getElementById('flowIdSelect').value;
+        const dateField = document.getElementById('dateFieldSelect').value;
+        const period = document.getElementById('periodSelect').value;
+        if (flowVal) page.flowId = flowVal;
+        if (dateField) page.dateField = dateField;
+        if (period) page.period = period;
+        if (state.selectedTicketIds && state.selectedTicketIds.length) {
+            page.selectedTicketIds = [...state.selectedTicketIds];
+        }
+        return page;
+    }
+
+    async function sendMessage(overrideText = null, overrideIntent = null, retryPending = null) {
+        abortInFlightPrivate(false);
+        const reqEpoch = state.epoch;
+        const input = document.getElementById('msgInput');
+        let text = '';
+        let mode = document.getElementById('modeSelect').value;
+        let intent = overrideIntent || document.getElementById('intentSelect').value;
+        let page = buildPagePayload();
+        let idemKey = null;
+        const isRetry = Boolean(retryPending && retryPending.key && retryPending.payload);
+
+        if (isRetry) {
+            text = retryPending.payload.message;
+            mode = retryPending.payload.mode;
+            intent = retryPending.payload.intent;
+            page = retryPending.payload.page || {};
+            idemKey = retryPending.key;
+        } else {
+            text = (overrideText !== null ? overrideText : input.value).trim();
+            if (!text) return;
+            if (overrideText === null) input.value = '';
+        }
+
+        const btn = document.getElementById('sendBtn');
+        stopPolling();
+        btn.disabled = true;
+        btn.textContent = mode === 'PRIVATE' ? '查询中...' : '提交中...';
+
+        if (mode === 'PRIVATE') {
+            const privateEpoch = reqEpoch;
+            const ctrl = typeof AbortController === 'function' ? new AbortController() : null;
+            state.privateAbortController = ctrl;
+            state.privateMessages.push({ role: 'user', content: text, resultObj: null });
+            appendMessageBubble('user', text, null, 'PRIVATE');
+            try {
+                const reqObj = { intent, message: text };
+                if (Object.keys(page).length) reqObj.page = page;
+                const resp = await api('/api/v2/private-turns', {
+                    method: 'POST',
+                    body: JSON.stringify(reqObj),
+                    signal: ctrl ? ctrl.signal : undefined
+                });
+                if (privateEpoch !== state.epoch) return;
+                state.privateMessages.push({ role: 'assistant', content: resp.text, resultObj: resp });
+                appendMessageBubble('assistant', resp.text, resp, 'PRIVATE');
+                renderResultInspector(resp, null);
+            } catch (e) {
+                if (privateEpoch !== state.epoch || (e && e.name === 'AbortError')) return;
+                const errText = '❌ PRIVATE 调用失败：' + e.message;
+                state.privateMessages.push({ role: 'assistant', content: errText, resultObj: null });
+                appendMessageBubble('assistant', errText, null, 'PRIVATE');
+            } finally {
+                if (state.privateAbortController === ctrl) {
+                    state.privateAbortController = null;
+                }
+                if (privateEpoch === state.epoch) {
+                    btn.disabled = false;
+                    btn.textContent = '发送';
+                }
+            }
+            return;
+        }
+
+        if (!isRetry) {
+            appendMessageBubble('user', text, null, mode);
+        }
+
+        let payload;
+        if (isRetry) {
+            payload = retryPending.payload;
+        } else {
+            payload = {
+                expectedSessionVersion: state.sessionId ? state.sessionVersion : 0,
+                mode,
+                intent,
+                message: text
+            };
+            if (state.sessionId) payload.sessionId = state.sessionId;
+            if (Object.keys(page).length) payload.page = page;
+            idemKey = newIdempotencyKey();
+        }
+
+        try {
+            const receipt = await api('/api/v2/turns', {
+                method: 'POST',
+                headers: { 'Idempotency-Key': idemKey },
+                body: JSON.stringify(payload)
+            });
+            if (reqEpoch !== state.epoch) return false;
+            state.pendingSubmit = null;
+            state.sessionId = receipt.sessionId;
+            state.activeTurnId = receipt.turnId;
+            state.activeCancelKey = null;
+            state.pollFailures = 0;
+            document.getElementById('currentSessionBadge').textContent =
+                `${String(state.sessionId).slice(0, 8)}... (v${state.sessionVersion})`;
+            updateTurnBar(true, `Turn ${String(receipt.turnId).slice(0, 8)} 已受理，等待计算结果...`);
+            btn.textContent = '轮询中...';
+            pollTurnStatus(receipt.turnId, Math.max(400, receipt.pollAfterMs || 1000), reqEpoch);
+            return true;
+        } catch (e) {
+            if (reqEpoch !== state.epoch) return false;
+            const retryableNet = /Failed to fetch|NetworkError|Load failed|HTTP 5\d\d/i.test(e.message || '');
+            if (retryableNet) {
+                // 每个重发按钮绑定各自的请求体与幂等键，连续多次断网互不覆盖
+                const pending = { key: idemKey, payload, generation: state.retryGeneration };
+                state.pendingSubmit = pending;
+                const retryBtn = appendMessageBubble('assistant',
+                    '⚠️ 网络中断或回执丢失，已保留原请求与幂等键。请点击下方按钮重试以避免重复扣次：',
+                    null,
+                    null,
+                    {
+                        label: '🔄 同键重发原请求',
+                        className: 'sm primary',
+                        onClick: async (btnEl) => {
+                            if (btnEl.disabled) return;
+                            btnEl.disabled = true;
+                            if (pending.generation !== state.retryGeneration) {
+                                btnEl.textContent = '已失效（已切换账号或会话）';
+                                return;
+                            }
+                            btnEl.textContent = '重发中...';
+                            const ok = await sendMessage(null, null, pending);
+                            btnEl.textContent = ok ? '✅ 已重发' : '重发未成功，请使用下方新按钮';
+                        }
+                    });
+                if (retryBtn) state.retryButtons.push(retryBtn);
+            } else {
+                state.pendingSubmit = null;
+                appendMessageBubble('assistant', '❌ 提交 Turn 失败：' + e.message, null);
+            }
+            btn.disabled = false;
+            btn.textContent = '发送';
+            return false;
+        }
+    }
+
+    async function pollTurnStatus(turnId, nextDelayMs, reqEpoch = state.epoch) {
+        stopPolling();
+        if (reqEpoch !== state.epoch) return;
+        const btn = document.getElementById('sendBtn');
+        try {
+            const statusResp = await api('/api/v2/turns/' + encodeURIComponent(turnId));
+            if (reqEpoch !== state.epoch) return;
+            state.pollFailures = 0;
+            if (statusResp.status === 'QUEUED' || statusResp.status === 'RUNNING') {
+                updateTurnBar(true, `Turn ${String(turnId).slice(0, 8)} 状态: ${statusResp.status}，继续轮询...`);
+                const waitMs = Math.min(3000, Math.max(400, statusResp.pollAfterMs || Math.round(nextDelayMs * 1.4)));
+                state.pollTimer = setTimeout(() => pollTurnStatus(turnId, waitMs, reqEpoch), waitMs);
+                return;
+            }
+
+            state.activeTurnId = null;
+            state.activeCancelKey = null;
+            updateTurnBar(false);
+            btn.disabled = false;
+            btn.textContent = '发送';
+
+            if (!state.renderedTurnIds.has(turnId)) {
+                state.renderedTurnIds.add(turnId);
+                if (statusResp.status === 'COMPLETED' && statusResp.result) {
+                    if (statusResp.result.sessionVersion !== undefined && statusResp.result.sessionVersion !== null) {
+                        state.sessionVersion = Number(statusResp.result.sessionVersion);
+                    }
+                    appendMessageBubble('assistant', statusResp.result.text, statusResp.result);
+                    renderResultInspector(statusResp.result, turnId);
+                } else {
+                    const err = statusResp.error || {};
+                    appendMessageBubble('assistant',
+                        `⚠️ 轮次结束 [${statusResp.status}]${err.code ? ' (' + err.code + ')' : ''}：${err.message || '未返回文本结果'}`,
+                        null);
+                }
+            }
+
+            const [sessions, detail] = await Promise.all([
+                api('/api/v2/sessions'),
+                api('/api/v2/sessions/' + encodeURIComponent(statusResp.sessionId))
+            ]);
+            if (reqEpoch !== state.epoch) return;
+            state.sessionVersion = Number(detail.version || state.sessionVersion);
+            document.getElementById('currentSessionBadge').textContent =
+                `${String(detail.sessionId).slice(0, 8)}... (v${state.sessionVersion})`;
+            updateArchiveButton(detail.archiveState || 'ACTIVE');
+            renderWorkingBar(detail.workingState);
+            updateArchiveButton(detail.archiveState || 'ACTIVE');
+            renderSessions(sessions);
+            refreshMemories();
+        } catch (e) {
+            if (reqEpoch !== state.epoch) return;
+            state.pollFailures += 1;
+            const transient = /Failed to fetch|NetworkError|Load failed|HTTP 5\d\d/i.test(e.message || '');
+            if (transient && state.pollFailures <= 6 && state.activeTurnId === turnId) {
+                const retryMs = Math.min(5000, 1200 * state.pollFailures);
+                updateTurnBar(true, `网络波动，${Math.round(retryMs / 1000)}s 后自动恢复轮询 Turn ${String(turnId).slice(0, 8)}...`);
+                state.pollTimer = setTimeout(() => pollTurnStatus(turnId, retryMs, reqEpoch), retryMs);
+                return;
+            }
+            updateTurnBar(true, `轮询中断 (${e.message})，活跃 Turn 保留，可点击「取消」或切换会话恢复。`);
+            btn.disabled = false;
+            btn.textContent = '发送';
+        }
+    }
+
+    async function cancelActiveTurn() {
+        if (!state.activeTurnId) return;
+        const turnId = state.activeTurnId;
+        const reqEpoch = state.epoch;
+        if (!state.activeCancelKey) {
+            state.activeCancelKey = newIdempotencyKey();
+        }
+        try {
+            const cancelled = await api('/api/v2/turns/' + encodeURIComponent(turnId) + '/cancel', {
+                method: 'POST',
+                headers: { 'Idempotency-Key': state.activeCancelKey }
+            });
+            if (reqEpoch !== state.epoch) return;
+            updateTurnBar(true, `已请求取消 Turn (${cancelled.status})，正在确认最终状态...`);
+            pollTurnStatus(turnId, 300, reqEpoch);
+        } catch (e) {
+            if (reqEpoch !== state.epoch) return;
+            updateTurnBar(true, '取消失败：' + e.message);
+        }
+    }
+
+    function rerunWithCorrectedFilters(btnEl) {
+        const bar = btnEl.closest('.filter-fix-bar');
+        const flow = bar.querySelector('[data-fix="flow"]').value;
+        const period = bar.querySelector('[data-fix="period"]').value;
+        const dateField = bar.querySelector('[data-fix="dateField"]').value;
+        if (flow) document.getElementById('flowIdSelect').value = flow;
+        document.getElementById('periodSelect').value = period;
+        document.getElementById('dateFieldSelect').value = dateField;
+        sendMessage('请按修正后的筛选口径重新查询工单。', 'TICKETS');
+    }
+
+    function renderResultInspector(resultObj, turnId) {
+        if (!resultObj) return;
+        document.getElementById('traceView').innerHTML = `
+            <div class="card">
+                <div class="card-key">V2 Result 校验摘要</div>
+                <div style="font-size:12px;margin-top:4px;line-height:1.6">
+                    Turn: <code>${esc(turnId || 'PRIVATE (sync)')}</code><br>
+                    Kind / Verdict: <b>${esc(resultObj.kind)}</b> / <b>${esc(resultObj.verdict)}</b><br>
+                    Session Version: <code>${resultObj.sessionVersion ?? '-'}</code><br>
+                    Source Refs: <code>${esc((resultObj.sourceRefs || []).join(', ') || '无')}</code>
+                </div>
+            </div>
+            <div class="card">
+                <div class="card-key">完整 ResultDto JSON</div>
+                <pre class="codebox">${esc(JSON.stringify(resultObj, null, 2))}</pre>
+            </div>`;
+    }
+
+    function showResultDetail(idx) {
+        renderResultInspector(state.resultsByIdx[idx], null);
+        switchTab('trace');
+    }
+
+    function renderSessions(list) {
+        const el = document.getElementById('sessionList');
+        if (!list || !list.length) {
+            el.innerHTML = '<div style="color:var(--muted);font-size:12px">暂无 V2 持久化会话</div>';
+            return;
+        }
+        el.innerHTML = list.map(s => `
+            <div class="session-item ${s.sessionId === state.sessionId ? 'active' : ''}" onclick="switchSession('${esc(s.sessionId)}')">
+                <div class="session-title">${esc(s.title)}</div>
+                <div class="session-meta">
+                    <span>${esc(String(s.sessionId).slice(0, 8))} · v${s.version}</span>
+                    ${s.activeTurnId ? '<span class="pill warn">执行中</span>' : `<span class="pill green">${esc(s.archiveState || 'ACTIVE')}</span>`}
+                </div>
+            </div>`).join('');
+    }
+
+    function switchTab(name) {
+        document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
+        document.querySelectorAll('.tab-pane').forEach(p => p.style.display = p.id === 'tab-' + name ? 'block' : 'none');
+    }
+
+    async function switchSession(sid) {
+        stopPolling();
+        abortInFlightPrivate(true);
+        invalidatePendingRetries();
+        state.activeCancelKey = null;
+        clearTraceInspector();
+        if (document.getElementById('modeSelect').value === 'PRIVATE') {
+            document.getElementById('modeSelect').value = 'NORMAL';
+            updateModeBanner();
+        }
+        state.sessionId = sid;
+        await loadCurrentSession();
+        try {
+            renderSessions(await api('/api/v2/sessions'));
+        } catch {}
+    }
+
+    function createNewSession() {
+        stopPolling();
+        abortInFlightPrivate(true);
+        state.sessionId = null;
+        state.sessionVersion = 0;
+        state.activeTurnId = null;
+        state.activeCancelKey = null;
+        invalidatePendingRetries();
+        state.selectedTicketIds = [];
+        clearTraceInspector();
+        updateTurnBar(false);
+        const btn = document.getElementById('sendBtn');
+        btn.disabled = false;
+        btn.textContent = '发送';
+        if (document.getElementById('modeSelect').value === 'PRIVATE') {
+            document.getElementById('modeSelect').value = 'NORMAL';
+            updateModeBanner();
+        } else {
+            renderEmptySessionFeed();
+        }
+        document.querySelectorAll('.session-item.active').forEach(el => el.classList.remove('active'));
+    }
+
+    async function openTicketModal() {
+        if (!state.demoEnabled || !state.schemaReady) return;
+        const data = await api('/api/demo/tickets');
+        document.getElementById('ticketTableBody').innerHTML = (data.tickets || []).map(t => `
+            <tr>
+                <td><b>${esc(t.ticketId)}</b></td><td>${esc(t.flowId)}</td><td>${esc(t.stageName)}</td>
+                <td>${esc(t.dept)}</td><td>${esc(t.ownerName)}</td><td>${t.overdueDays} 天</td>
+                <td><span class="pill ${t.status === 'OPEN' ? 'warn' : 'green'}">${esc(t.status)}</span></td>
+            </tr>`).join('');
+        document.getElementById('ticketDialog').showModal();
+    }
+
+    async function simulateComplete() {
+        if (!state.demoEnabled) return;
+        const res = await api('/api/tickets/simulate-complete?count=2', { method: 'POST' });
+        alert(`已模拟办结 ${res.completedCount} 条演示工单，请回到对话区重新查询核对最新实时数据。`);
+        await openTicketModal();
+        refreshAll();
+    }
+
+    async function resetTickets() {
+        if (!state.demoEnabled) return;
+        await api('/api/tickets/reset', { method: 'POST' });
+        await openTicketModal();
+        refreshAll();
+    }
+
+    document.getElementById('userSelect').onchange = e => {
+        stopPolling();
+        abortInFlightPrivate(true);
+        state.userId = e.target.value;
+        state.sessionId = null;
+        state.sessionVersion = 0;
+        state.activeTurnId = null;
+        state.activeCancelKey = null;
+        invalidatePendingRetries();
+        state.privateMessages = [];
+        state.renderedTurnIds.clear();
+        clearTraceInspector();
+        refreshAll();
+    };
+    document.getElementById('bearerInput').onchange = e => {
+        stopPolling();
+        abortInFlightPrivate(true);
+        state.bearerToken = e.target.value.trim();
+        state.sessionId = null;
+        state.sessionVersion = 0;
+        state.activeTurnId = null;
+        state.activeCancelKey = null;
+        invalidatePendingRetries();
+        state.privateMessages = [];
+        state.renderedTurnIds.clear();
+        clearTraceInspector();
+        refreshAll();
+    };
+    document.getElementById('modeSelect').onchange = () => {
+        abortInFlightPrivate(true);
+        updateModeBanner();
+    };
+    document.getElementById('msgInput').addEventListener('keydown', e => {
+        if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) sendMessage();
+    });
+
+    updateModeBanner();
+    refreshAll();
+</script>
+</body>
+</html>

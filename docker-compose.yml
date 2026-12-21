@@ -1,0 +1,31 @@
+# Docker Compose 服务编排配置
+services:
+  # PostgreSQL 数据库服务（服务名：postgres）
+  postgres:
+    # 使用预装了 pgvector 向量扩展的 PostgreSQL 16 镜像（完全兼容标准 PostgreSQL）
+    image: pgvector/pgvector:pg16
+    # 容器名称，方便后续用 docker logs / docker exec / docker ps 管理
+    container_name: memory-postgres
+    # 容器环境变量（仅在首次初始化空数据卷时用于创建库和管理员账号）
+    environment:
+      # 自动创建的默认数据库名称
+      POSTGRES_DB: memory_db
+      # 数据库超级管理员用户名
+      POSTGRES_USER: postgres
+      # 数据库超级管理员密码（从环境变量或同目录 .env 读取，禁止提交明文密码）
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请通过环境变量或 .env 设置 POSTGRES_PASSWORD}
+    # 端口映射，格式为 "本机端口:容器内端口"
+    ports:
+      # 将本机 5432 端口映射到容器 5432，Java 程序本地可直接连 localhost:5432
+      - "5432:5432"
+    # 数据卷挂载，保证删除或重建容器后数据库数据不丢失
+    volumes:
+      # 将命名卷 memory_pgdata 挂载到容器内 PostgreSQL 默认数据目录
+      - memory_pgdata:/var/lib/postgresql/data
+    # 重启策略：除非手动停止，否则异常退出或重启 Docker 时自动拉起
+    restart: unless-stopped
+
+# 在顶层声明 Docker 托管的持久化命名卷
+volumes:
+  # 对应上面的 memory_pgdata，由 Docker 自动管理本地磁盘持久化存储
+  memory_pgdata:

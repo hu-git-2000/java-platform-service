@@ -1,0 +1,32 @@
+# 隔离演示环境配置（仅显式激活 --spring.profiles.active=demo 时启用）
+spring:
+  sql:
+    init:
+      mode: always
+      schema-locations: classpath:schema.sql
+      data-locations: classpath:data-demo.sql
+  jpa:
+    show-sql: false
+
+ebpm:
+  app:
+    mode: demo
+  demo:
+    enabled: true
+  auth:
+    mode: dev-header
+    allow-dev-header: true
+    internal-shared-secret: ${EBPM_INTERNAL_SECRET:}
+  llm:
+    allow-client-override: false
+  retrieval:
+    vector-enabled: false
+  v2:
+    enabled: true
+    schema:
+      auto-migrate: true
+    worker:
+      enabled: true
+  private-mode:
+    enabled: ${EBPM_PRIVATE_MODE_ENABLED:true}
+    biz-zero-retention-verified: ${EBPM_PRIVATE_BIZ_ZERO_RETENTION:true}

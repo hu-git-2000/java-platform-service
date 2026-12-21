@@ -1,0 +1,57 @@
+# 服务基础配置（默认安全基线：不自动建表灌入样例，不写明文口令，不启用调试身份头与演示写入口）
+server:
+  port: ${SERVER_PORT:8083}
+
+spring:
+  application:
+    name: java-platform-service
+  config:
+    import: optional:file:.env[.properties]
+
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/memory_db}
+    username: ${DB_USERNAME:postgres}
+    password: ${DB_PASSWORD:}
+    driver-class-name: org.postgresql.Driver
+
+  sql:
+    init:
+      mode: never
+
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+    open-in-view: false
+
+agent:
+  python-url: ${PYTHON_AGENT_URL:http://localhost:8001}
+
+ebpm:
+  app:
+    mode: ${EBPM_APP_MODE:prod}
+  demo:
+    enabled: false
+  auth:
+    mode: ${EBPM_AUTH_MODE:bearer-mtls}
+    allow-dev-header: false
+    internal-shared-secret: ${EBPM_INTERNAL_SECRET:}
+    mtls-proxy-token: ${EBPM_MTLS_PROXY_TOKEN:}
+    jwt-secret: ${EBPM_JWT_SECRET:}
+  llm:
+    allow-client-override: false
+  retrieval:
+    vector-enabled: ${EBPM_VECTOR_ENABLED:false}
+  legacy-v1:
+    enabled: ${EBPM_LEGACY_V1_ENABLED:false}
+  v2:
+    enabled: ${EBPM_V2_ENABLED:true}
+    schema:
+      auto-migrate: ${EBPM_V2_AUTO_MIGRATE:false}
+    worker:
+      enabled: ${EBPM_V2_WORKER_ENABLED:true}
+  security:
+    encryption-key: ${EBPM_ENCRYPTION_KEY:}
+  private-mode:
+    enabled: ${EBPM_PRIVATE_MODE_ENABLED:false}
+    biz-zero-retention-verified: ${EBPM_PRIVATE_BIZ_ZERO_RETENTION:false}

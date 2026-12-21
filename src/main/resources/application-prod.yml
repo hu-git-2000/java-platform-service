@@ -1,0 +1,28 @@
+# 生产环境严格配置：显式禁止样例数据初始化、模拟写入口、调试身份头与前端密钥覆盖，强制 Bearer + mTLS
+spring:
+  sql:
+    init:
+      mode: never
+  jpa:
+    hibernate:
+      ddl-auto: none
+    show-sql: false
+
+ebpm:
+  app:
+    mode: prod
+  demo:
+    enabled: false
+  auth:
+    mode: bearer-mtls
+    allow-dev-header: false
+    jwt-secret: ${EBPM_JWT_SECRET:}
+  llm:
+    allow-client-override: false
+  retrieval:
+    vector-enabled: ${EBPM_VECTOR_ENABLED:false}
+  v2:
+    schema:
+      auto-migrate: ${EBPM_V2_AUTO_MIGRATE:false}
+  security:
+    encryption-key: ${EBPM_ENCRYPTION_KEY:}

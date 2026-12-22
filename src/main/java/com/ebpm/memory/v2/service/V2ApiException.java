@@ -34,6 +34,10 @@ public class V2ApiException extends RuntimeException {
         return new V2ApiException(HttpStatus.BAD_REQUEST, code, message, false);
     }
 
+    public static V2ApiException forbidden(String code, String message) {
+        return new V2ApiException(HttpStatus.FORBIDDEN, code, message, false);
+    }
+
     public static V2ApiException notFound(String message) {
         return new V2ApiException(HttpStatus.NOT_FOUND, "NOT_FOUND", message, false);
     }
@@ -44,6 +48,10 @@ public class V2ApiException extends RuntimeException {
 
     public static V2ApiException unprocessable(String code, String message) {
         return new V2ApiException(HttpStatus.UNPROCESSABLE_ENTITY, code, message, false);
+    }
+
+    public static V2ApiException tooManyRequests(String code, String message) {
+        return new V2ApiException(HttpStatus.TOO_MANY_REQUESTS, code, message, true);
     }
 
     public static V2ApiException unavailable(String code, String message, boolean retryable) {

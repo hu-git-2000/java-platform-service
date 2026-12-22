@@ -45,6 +45,7 @@ public class SummaryJobWorker {
     private final SummaryClient summaryClient;
     private final CapabilityRegistry capabilityRegistry;
     private final SubjectAccessGuard subjectAccessGuard;
+    private final V2OperationalService operationalService;
 
     public SummaryJobWorker(
             JdbcTemplate jdbcTemplate,
@@ -55,6 +56,21 @@ public class SummaryJobWorker {
             SummaryClient summaryClient,
             CapabilityRegistry capabilityRegistry,
             SubjectAccessGuard subjectAccessGuard) {
+        this(jdbcTemplate, transactionTemplate, properties, cipherService, objectMapper, summaryClient,
+                capabilityRegistry, subjectAccessGuard, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public SummaryJobWorker(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            EbpmProperties properties,
+            CipherService cipherService,
+            ObjectMapper objectMapper,
+            SummaryClient summaryClient,
+            CapabilityRegistry capabilityRegistry,
+            SubjectAccessGuard subjectAccessGuard,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) V2OperationalService operationalService) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
         this.properties = properties;
@@ -63,6 +79,7 @@ public class SummaryJobWorker {
         this.summaryClient = summaryClient;
         this.capabilityRegistry = capabilityRegistry;
         this.subjectAccessGuard = subjectAccessGuard;
+        this.operationalService = operationalService;
     }
 
     @Scheduled(fixedDelay = 1200)
@@ -114,6 +131,9 @@ public class SummaryJobWorker {
         if (job == null) {
             return false;
         }
+        long startedAt = System.nanoTime();
+        boolean isArchiveJob = "ARCHIVE_SUMMARY".equals(job.kind());
+        String archiveOutcome = "ERROR";
         try {
             boolean isArchive = "ARCHIVE_SUMMARY".equals(job.kind());
             SessionSnapshot session = loadSession(job);
@@ -247,10 +267,17 @@ public class SummaryJobWorker {
                 return true;
             }
             commitSummary(job, isArchive, previousThrough, finalResp);
+            if (isArchive) {
+                archiveOutcome = "READY";
+            }
         } catch (StepPlannerClient.StepCallException ex) {
             markFailed(job, ex.getCode(), ex.isRetryable());
         } catch (Exception ex) {
             markFailed(job, "INTERNAL_ERROR", false);
+        } finally {
+            if (isArchiveJob && operationalService != null) {
+                operationalService.recordArchiveExecution(archiveOutcome, (System.nanoTime() - startedAt) / 1_000_000L);
+            }
         }
         return true;
     }

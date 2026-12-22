@@ -13,6 +13,7 @@ import com.ebpm.memory.v2.service.ArchiveService;
 import com.ebpm.memory.v2.service.CapabilityRegistry;
 import com.ebpm.memory.v2.service.SubjectAccessGuard;
 import com.ebpm.memory.v2.service.V2ApiException;
+import com.ebpm.memory.v2.service.V2OperationalService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -49,6 +50,7 @@ public class V2SessionController {
     private final SubjectAccessGuard subjectAccessGuard;
     private final ArchiveService archiveService;
     private final EbpmProperties properties;
+    private final V2OperationalService operationalService;
 
     public V2SessionController(
             JdbcTemplate jdbcTemplate,
@@ -58,7 +60,19 @@ public class V2SessionController {
             TicketGateway ticketGateway,
             SubjectAccessGuard subjectAccessGuard,
             ArchiveService archiveService) {
-        this(jdbcTemplate, cipherService, objectMapper, capabilityRegistry, ticketGateway, subjectAccessGuard, archiveService, new EbpmProperties());
+        this(jdbcTemplate, cipherService, objectMapper, capabilityRegistry, ticketGateway, subjectAccessGuard, archiveService, new EbpmProperties(), null);
+    }
+
+    public V2SessionController(
+            JdbcTemplate jdbcTemplate,
+            CipherService cipherService,
+            ObjectMapper objectMapper,
+            CapabilityRegistry capabilityRegistry,
+            TicketGateway ticketGateway,
+            SubjectAccessGuard subjectAccessGuard,
+            ArchiveService archiveService,
+            EbpmProperties properties) {
+        this(jdbcTemplate, cipherService, objectMapper, capabilityRegistry, ticketGateway, subjectAccessGuard, archiveService, properties, null);
     }
 
     @Autowired
@@ -70,7 +84,8 @@ public class V2SessionController {
             TicketGateway ticketGateway,
             SubjectAccessGuard subjectAccessGuard,
             ArchiveService archiveService,
-            EbpmProperties properties) {
+            EbpmProperties properties,
+            @Autowired(required = false) V2OperationalService operationalService) {
         this.jdbcTemplate = jdbcTemplate;
         this.cipherService = cipherService;
         this.objectMapper = objectMapper;
@@ -79,6 +94,7 @@ public class V2SessionController {
         this.subjectAccessGuard = subjectAccessGuard;
         this.archiveService = archiveService;
         this.properties = properties;
+        this.operationalService = operationalService;
     }
 
     @GetMapping("/capabilities")
@@ -133,7 +149,7 @@ public class V2SessionController {
                     Timestamp ts = rs.getTimestamp("updated_at");
                     return Map.of(
                             "sessionId", rs.getObject("id", UUID.class),
-                            "title", rs.getString("title"),
+                            "title", cipherService.decryptIfEncrypted(rs.getString("title")),
                             "version", rs.getInt("version"),
                             "lastSeq", rs.getInt("last_seq"),
                             "coveredSeq", rs.getInt("covered_seq"),
@@ -167,7 +183,7 @@ public class V2SessionController {
                     UUID activeTurn = rs.getObject("active_turn_id", UUID.class);
                     return Map.of(
                             "sessionId", rs.getObject("id", UUID.class),
-                            "title", rs.getString("title"),
+                            "title", cipherService.decryptIfEncrypted(rs.getString("title")),
                             "version", rs.getInt("version"),
                             "lastSeq", rs.getInt("last_seq"),
                             "coveredSeq", rs.getInt("covered_seq"),
@@ -243,11 +259,17 @@ public class V2SessionController {
             @PathVariable UUID sessionId,
             @RequestHeader("Idempotency-Key") String idempotencyKey,
             @RequestBody String rawJson) {
-        if (!properties.getV2().isAcceptNewWrites()) {
+        UserContext actor = UserContextHolder.get();
+        boolean writesAccepted = operationalService != null
+                ? operationalService.isWritesAccepted(actor == null ? null : actor.tenantId())
+                : properties.getV2().isAcceptNewWrites();
+        if (!writesAccepted) {
             throw V2ApiException.unavailable("SERVICE_FROZEN", "服务当前处于只读回退状态，已停止接收新写入", true);
         }
+        if (operationalService != null && actor != null) {
+            operationalService.enforceWriteRateAndQuota(actor.tenantId(), actor.userId(), false);
+        }
         ArchiveRequestDto req = V2TurnController.parseStrictJson(rawJson, ArchiveRequestDto.class);
-        UserContext actor = UserContextHolder.get();
         ArchiveReceiptDto receipt = archiveService.startArchive(actor, sessionId, idempotencyKey, req);
         return ResponseEntity.status(HttpStatus.ACCEPTED).body(receipt);
     }

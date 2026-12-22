@@ -94,6 +94,12 @@ public class EbpmProperties {
         private int leaseSeconds = 20;
         private int rollingSummaryTriggerMessages = 8;
         private boolean acceptNewWrites = true;
+        private String pricingVersion = "v2-default-2026";
+        private double pricePer1kTokensUsd = 0.002;
+        private int userRequestsPerMinute = 60;
+        private int tenantRequestsPerMinute = 300;
+        private int userMaxActiveTurns = 5;
+        private int tenantMaxActiveTurns = 30;
 
         public boolean isEnabled() { return enabled; }
         public void setEnabled(boolean enabled) { this.enabled = enabled; }
@@ -119,6 +125,18 @@ public class EbpmProperties {
         public void setRollingSummaryTriggerMessages(int rollingSummaryTriggerMessages) { this.rollingSummaryTriggerMessages = rollingSummaryTriggerMessages; }
         public boolean isAcceptNewWrites() { return acceptNewWrites; }
         public void setAcceptNewWrites(boolean acceptNewWrites) { this.acceptNewWrites = acceptNewWrites; }
+        public String getPricingVersion() { return pricingVersion; }
+        public void setPricingVersion(String pricingVersion) { this.pricingVersion = pricingVersion; }
+        public double getPricePer1kTokensUsd() { return pricePer1kTokensUsd; }
+        public void setPricePer1kTokensUsd(double pricePer1kTokensUsd) { this.pricePer1kTokensUsd = pricePer1kTokensUsd; }
+        public int getUserRequestsPerMinute() { return userRequestsPerMinute; }
+        public void setUserRequestsPerMinute(int userRequestsPerMinute) { this.userRequestsPerMinute = userRequestsPerMinute; }
+        public int getTenantRequestsPerMinute() { return tenantRequestsPerMinute; }
+        public void setTenantRequestsPerMinute(int tenantRequestsPerMinute) { this.tenantRequestsPerMinute = tenantRequestsPerMinute; }
+        public int getUserMaxActiveTurns() { return userMaxActiveTurns; }
+        public void setUserMaxActiveTurns(int userMaxActiveTurns) { this.userMaxActiveTurns = userMaxActiveTurns; }
+        public int getTenantMaxActiveTurns() { return tenantMaxActiveTurns; }
+        public void setTenantMaxActiveTurns(int tenantMaxActiveTurns) { this.tenantMaxActiveTurns = tenantMaxActiveTurns; }
 
         public static class Schema {
             private boolean autoMigrate = false;

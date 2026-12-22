@@ -119,8 +119,8 @@ public class MemoryDecisionService {
                             rs.getString("scope"),
                             rs.getString("scope_kind"),
                             rs.getString("scope_id"),
-                            rs.getString("old_value"),
-                            rs.getString("new_value"),
+                            cipherService.decryptIfEncrypted(rs.getString("old_value")),
+                            cipherService.decryptIfEncrypted(rs.getString("new_value")),
                             rs.getString("target_flow_id"),
                             rs.getString("target_stage_id"),
                             rs.getObject("source_message_id", UUID.class),
@@ -247,7 +247,7 @@ public class MemoryDecisionService {
                             ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'USER_CONFIRM', ?)
                             """,
                             UUID.randomUUID(), item.id(), actor.tenantId(), actor.userId(), newVersion,
-                            prop.newValue(), prop.targetFlowId(), prop.targetStageId(),
+                            cipherService.encryptNullable(prop.newValue()), prop.targetFlowId(), prop.targetStageId(),
                             prop.sourceMessageId(), actor.userId()
                     );
                 }
@@ -322,7 +322,7 @@ public class MemoryDecisionService {
             if (!"DELETED".equals(item.state())) {
                 List<String> oldValues = jdbcTemplate.query(
                         "SELECT typed_value FROM memory_v2.memory_version WHERE tenant_id = ? AND user_id = ? AND item_id = ? AND typed_value <> ''",
-                        (rs, rowNum) -> rs.getString(1),
+                        (rs, rowNum) -> cipherService.decryptIfEncrypted(rs.getString(1)),
                         actor.tenantId(), actor.userId(), memoryId
                 );
 
@@ -404,7 +404,7 @@ public class MemoryDecisionService {
                         rs.getString("scope_kind"),
                         rs.getString("scope_id"),
                         rs.getString("display_key"),
-                        rs.getString("typed_value"),
+                        cipherService.decryptIfEncrypted(rs.getString("typed_value")),
                         rs.getString("target_flow_id"),
                         rs.getString("target_stage_id"),
                         rs.getInt("active_version"),
@@ -430,11 +430,11 @@ public class MemoryDecisionService {
                         rs.getString("memory_type"),
                         rs.getString("key"),
                         rs.getString("scope"),
-                        rs.getString("old_value"),
-                        rs.getString("new_value"),
+                        cipherService.decryptIfEncrypted(rs.getString("old_value")),
+                        cipherService.decryptIfEncrypted(rs.getString("new_value")),
                         rs.getString("target_flow_id"),
                         rs.getString("target_stage_id"),
-                        rs.getString("source_excerpt"),
+                        cipherService.decryptIfEncrypted(rs.getString("source_excerpt")),
                         rs.getInt("expected_memory_version"),
                         rs.getTimestamp("expires_at").toInstant().toString(),
                         rs.getTimestamp("created_at").toInstant().toString()

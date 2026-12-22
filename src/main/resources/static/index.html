@@ -719,7 +719,7 @@
                 <div class="card">
                     <div class="card-top">
                         <span class="card-key">${esc(m.type)} · ${esc(m.key)}</span>
-                        <span class="pill ${m.state === 'ACTIVE' ? 'green' : 'warn'}">${esc(m.state)} v${m.activeVersion}</span>
+                        <span class="pill ${m.state === 'ACTIVE' ? 'green' : 'warn'}">${m.state === 'ACTIVE' ? '已生效 · ' : ''}${esc(m.state)} v${m.activeVersion}</span>
                     </div>
                     <div style="font-size:12px;color:var(--muted);line-height:1.5">
                         作用域: <code>${esc(m.scopeKind)}:${esc(m.scopeId)}</code> | 当前值: <code>${esc(m.value || '-')}</code>

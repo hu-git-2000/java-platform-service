@@ -103,7 +103,7 @@ CREATE TABLE IF NOT EXISTS memory_v2.proposal (
     new_value               TEXT         NULL,
     target_flow_id          VARCHAR(128) NULL,
     target_stage_id         VARCHAR(128) NULL,
-    source_excerpt          VARCHAR(300) NOT NULL,
+    source_excerpt          TEXT         NOT NULL,
     source_message_id       UUID         NULL,
     expected_memory_version INT          NOT NULL,
     expires_at              TIMESTAMPTZ  NOT NULL,

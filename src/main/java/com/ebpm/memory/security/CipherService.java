@@ -96,6 +96,30 @@ public class CipherService {
         }
     }
 
+    public boolean isEncrypted(String value) {
+        return value != null && value.startsWith(PREFIX);
+    }
+
+    public String encryptNullable(String plaintext) {
+        if (plaintext == null) {
+            return null;
+        }
+        if (plaintext.isEmpty() || plaintext.startsWith(PREFIX)) {
+            return plaintext;
+        }
+        return encrypt(plaintext);
+    }
+
+    public String decryptIfEncrypted(String value) {
+        if (value == null) {
+            return null;
+        }
+        if (value.isEmpty() || !value.startsWith(PREFIX)) {
+            return value;
+        }
+        return decrypt(value);
+    }
+
     public String digestBody(String canonicalJson) {
         try {
             Mac mac = Mac.getInstance("HmacSHA256");

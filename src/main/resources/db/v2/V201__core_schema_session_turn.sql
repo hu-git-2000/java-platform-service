@@ -23,7 +23,7 @@ CREATE TABLE IF NOT EXISTS memory_v2.session (
     id             UUID         PRIMARY KEY,
     tenant_id      VARCHAR(64)  NOT NULL,
     user_id        VARCHAR(64)  NOT NULL,
-    title          VARCHAR(200) NOT NULL DEFAULT '新对话',
+    title          TEXT         NOT NULL DEFAULT '新对话',
     version        INT          NOT NULL DEFAULT 0,
     last_seq       INT          NOT NULL DEFAULT 0,
     covered_seq    INT          NOT NULL DEFAULT 0,

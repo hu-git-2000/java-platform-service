@@ -211,11 +211,26 @@ public class ArchiveService {
         } else if (!"READY".equals(state) && !"ARCHIVING".equals(state)) {
             throw V2ApiException.notFound("该会话已重新开启，当前没有进行中或已就绪的归档");
         }
+        int coveredSeq = session.coveredSeq();
+        if ("READY".equals(state)) {
+            List<Integer> archiveSeqs = jdbcTemplate.query(
+                    """
+                    SELECT through_seq FROM memory_v2.summary
+                    WHERE tenant_id = ? AND user_id = ? AND session_id = ? AND kind = 'ARCHIVE' AND archive_epoch = ? AND status = 'ACTIVE'
+                    ORDER BY created_at DESC LIMIT 1
+                    """,
+                    (rs, rowNum) -> (Integer) rs.getObject("through_seq"),
+                    actor.tenantId(), actor.userId(), sessionId, session.archiveEpoch()
+            );
+            if (!archiveSeqs.isEmpty() && archiveSeqs.getFirst() != null) {
+                coveredSeq = archiveSeqs.getFirst();
+            }
+        }
         return new ArchiveStatusDto(
                 sessionId,
                 session.archiveEpoch(),
                 Math.max(1, session.lastSeq()),
-                session.coveredSeq(),
+                coveredSeq,
                 session.version(),
                 state,
                 err

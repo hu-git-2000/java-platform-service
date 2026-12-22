@@ -26,12 +26,22 @@ public class PythonStepClient implements StepPlannerClient, SummaryClient {
     private final RestClient restClient;
     private final String pythonBaseUrl;
     private final EbpmProperties properties;
+    private final V2OperationalService operationalService;
 
     public PythonStepClient(
             EbpmProperties properties,
             @Value("${agent.python-url:http://localhost:8001}") String pythonBaseUrl) {
+        this(properties, pythonBaseUrl, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public PythonStepClient(
+            EbpmProperties properties,
+            @Value("${agent.python-url:http://localhost:8001}") String pythonBaseUrl,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) V2OperationalService operationalService) {
         this.properties = properties;
         this.pythonBaseUrl = pythonBaseUrl.replaceAll("/+$", "");
+        this.operationalService = operationalService;
         SimpleClientHttpRequestFactory factory = new SimpleClientHttpRequestFactory();
         factory.setConnectTimeout(Duration.ofSeconds(3));
         factory.setReadTimeout(Duration.ofSeconds(Math.max(5, properties.getV2().getStepTimeoutSeconds() + 2)));
@@ -40,6 +50,8 @@ public class PythonStepClient implements StepPlannerClient, SummaryClient {
 
     @Override
     public StepResponseDto decideStep(StepRequestDto request) {
+        long startedAt = System.nanoTime();
+        boolean ok = false;
         try {
             StepResponseDto resp = authorizedPost("/internal/v2/steps", request, StepResponseDto.class);
             if (resp == null || resp.decision() == null) {
@@ -48,6 +60,7 @@ public class PythonStepClient implements StepPlannerClient, SummaryClient {
             if (!request.requestRef().equals(resp.requestRef())) {
                 throw new StepCallException("PROTOCOL_MISMATCH", "内部步骤响应 requestRef 不匹配", false, null);
             }
+            ok = true;
             return resp;
         } catch (HttpClientErrorException ex) {
             if (ex.getStatusCode().value() == 422 && ex.getResponseBodyAsString().contains("CONTEXT_LIMIT")) {
@@ -71,11 +84,17 @@ public class PythonStepClient implements StepPlannerClient, SummaryClient {
                     retryable,
                     ex
             );
+        } finally {
+            if (operationalService != null) {
+                operationalService.recordPythonCall(ok, (System.nanoTime() - startedAt) / 1_000_000L);
+            }
         }
     }
 
     @Override
     public SummaryResponseDto summarize(SummaryRequestDto request) {
+        long startedAt = System.nanoTime();
+        boolean ok = false;
         try {
             SummaryResponseDto resp = authorizedPost("/internal/v2/summaries", request, SummaryResponseDto.class);
             if (resp == null || resp.summary() == null || resp.summary().isBlank()) {
@@ -84,6 +103,7 @@ public class PythonStepClient implements StepPlannerClient, SummaryClient {
             if (!request.requestRef().equals(resp.requestRef())) {
                 throw new StepCallException("PROTOCOL_MISMATCH", "内部摘要响应 requestRef 不匹配", false, null);
             }
+            ok = true;
             return resp;
         } catch (HttpClientErrorException ex) {
             if (ex.getStatusCode().value() == 422 && ex.getResponseBodyAsString().contains("CONTEXT_LIMIT")) {
@@ -107,6 +127,10 @@ public class PythonStepClient implements StepPlannerClient, SummaryClient {
                     retryable,
                     ex
             );
+        } finally {
+            if (operationalService != null) {
+                operationalService.recordPythonCall(ok, (System.nanoTime() - startedAt) / 1_000_000L);
+            }
         }
     }
 

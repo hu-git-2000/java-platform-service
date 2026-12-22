@@ -11,8 +11,12 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * Bearer HS256 JWT 验签器：校验签名与有效期，提取可信 tenant_id 与 user_id。
@@ -21,7 +25,16 @@ import java.util.Optional;
 @Component
 public class BearerTokenVerifier {
 
-    public record VerifiedClaims(String tenantId, String userId) {}
+    public record VerifiedClaims(String tenantId, String userId, Set<String> opsRoles, Set<String> opsTenants) {
+        public VerifiedClaims(String tenantId, String userId) {
+            this(tenantId, userId, Set.of(), Set.of());
+        }
+
+        public VerifiedClaims {
+            opsRoles = opsRoles == null ? Set.of() : Set.copyOf(opsRoles);
+            opsTenants = opsTenants == null ? Set.of() : Set.copyOf(opsTenants);
+        }
+    }
 
     private final EbpmProperties properties;
     private final ObjectMapper objectMapper;
@@ -79,9 +92,38 @@ public class BearerTokenVerifier {
             if (userId == null || tenantId == null) {
                 return Optional.empty();
             }
-            return Optional.of(new VerifiedClaims(tenantId, userId));
+            Set<String> opsRoles = setClaim(payload.get("ops_roles"), true);
+            Set<String> opsTenants = setClaim(payload.get("ops_tenants"), false);
+            return Optional.of(new VerifiedClaims(tenantId, userId, opsRoles, opsTenants));
         } catch (Exception ex) {
             return Optional.empty();
+        }
+    }
+
+    private static Set<String> setClaim(Object obj, boolean uppercase) {
+        if (obj == null) {
+            return Set.of();
+        }
+        Set<String> out = new LinkedHashSet<>();
+        if (obj instanceof List<?> list) {
+            for (Object item : list) {
+                addToken(out, item == null ? null : item.toString(), uppercase);
+            }
+        } else if (obj instanceof String s) {
+            for (String part : s.split(",")) {
+                addToken(out, part, uppercase);
+            }
+        }
+        return out.isEmpty() ? Set.of() : Set.copyOf(out);
+    }
+
+    private static void addToken(Set<String> target, String raw, boolean uppercase) {
+        if (raw == null) {
+            return;
+        }
+        String trimmed = raw.trim();
+        if (!trimmed.isEmpty()) {
+            target.add(uppercase ? trimmed.toUpperCase(Locale.ROOT) : trimmed);
         }
     }
 

@@ -96,13 +96,13 @@ public class MemoryReader {
         }
         List<String> nonEmpty = terms.stream()
                 .filter(t -> t != null && !t.isBlank())
-                .map(String::trim)
+                .map(t -> t.trim().toLowerCase(java.util.Locale.ROOT))
                 .distinct()
                 .toList();
         if (nonEmpty.isEmpty()) {
             return List.of();
         }
-        StringBuilder sql = new StringBuilder("""
+        String sql = """
                 SELECT i.id, i.active_version, i.type, i.scope_kind, i.scope_id,
                        i.normalized_key, i.display_key, i.expires_at,
                        v.typed_value, v.target_flow_id, v.target_stage_id, v.source_message_id
@@ -113,20 +113,18 @@ public class MemoryReader {
                 WHERE i.tenant_id = ? AND i.user_id = ?
                   AND i.type = 'EXPERIENCE' AND i.state = 'ACTIVE'
                   AND (i.expires_at IS NULL OR i.expires_at > CURRENT_TIMESTAMP)
-                  AND (
-                """);
-        List<Object> params = new ArrayList<>();
-        params.add(tenantId);
-        params.add(userId);
-        for (int idx = 0; idx < nonEmpty.size(); idx++) {
-            if (idx > 0) sql.append(" OR ");
-            String pat = "%" + escapeLike(nonEmpty.get(idx)) + "%";
-            sql.append("(i.display_key ILIKE ? ESCAPE '\\' OR v.typed_value ILIKE ? ESCAPE '\\')");
-            params.add(pat);
-            params.add(pat);
-        }
-        sql.append(") ORDER BY i.updated_at DESC LIMIT 5");
-        return jdbcTemplate.query(sql.toString(), this::mapRecord, params.toArray());
+                ORDER BY i.updated_at DESC
+                LIMIT 50
+                """;
+        List<MemoryRecord> candidates = jdbcTemplate.query(sql, this::mapRecord, tenantId, userId);
+        return candidates.stream()
+                .filter(rec -> {
+                    String keyLower = rec.displayKey() == null ? "" : rec.displayKey().toLowerCase(java.util.Locale.ROOT);
+                    String valLower = rec.typedValue() == null ? "" : rec.typedValue().toLowerCase(java.util.Locale.ROOT);
+                    return nonEmpty.stream().anyMatch(t -> keyLower.contains(t) || valLower.contains(t));
+                })
+                .limit(5)
+                .toList();
     }
 
     public record ArchiveSummaryHit(UUID sessionId, String title, int sourceVersion, String summaryText) {}
@@ -151,7 +149,7 @@ public class MemoryReader {
                 """,
                 (rs, rowNum) -> new ArchiveSummaryHit(
                         rs.getObject("session_id", UUID.class),
-                        rs.getString("title"),
+                        cipherService.decryptIfEncrypted(rs.getString("title")),
                         rs.getInt("source_version"),
                         cipherService.decrypt(rs.getString("body_cipher"))
                 ),
@@ -245,7 +243,7 @@ public class MemoryReader {
                 rs.getString("scope_id"),
                 rs.getString("normalized_key"),
                 rs.getString("display_key"),
-                rs.getString("typed_value"),
+                cipherService.decryptIfEncrypted(rs.getString("typed_value")),
                 rs.getString("target_flow_id"),
                 rs.getString("target_stage_id"),
                 rs.getObject("source_message_id", UUID.class),

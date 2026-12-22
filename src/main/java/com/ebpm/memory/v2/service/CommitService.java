@@ -202,8 +202,10 @@ public class CommitService {
                     p.operation(), p.memoryType(),
                     p.key(), MemoryKeyNormalizer.normalizeKey(p.key()),
                     p.scope(), scopeKind, scopeId,
-                    p.oldValue(), p.newValue(), delta.proposalTargetFlowId(), delta.proposalTargetStageId(),
-                    p.sourceExcerpt(), userMsgId,
+                    p.oldValue() != null ? cipherService.encryptNullable(p.oldValue()) : null,
+                    p.newValue() != null ? cipherService.encryptNullable(p.newValue()) : null,
+                    delta.proposalTargetFlowId(), delta.proposalTargetStageId(),
+                    cipherService.encryptNullable(p.sourceExcerpt()), userMsgId,
                     p.expectedMemoryVersion(),
                     Timestamp.from(OffsetDateTime.parse(p.expiresAt()).toInstant())
             );
@@ -247,7 +249,8 @@ public class CommitService {
         );
         String persistedText = "TICKETS".equals(delta.kind()) && delta.evidence() != null
                 ? "[已加密并由受控引用关联，读取时实时复核权限与有效期]"
-                : delta.text();
+                : cipherService.encryptNullable(delta.text());
+        ProposalDto persistedProposal = encryptProposal(delta.proposal());
         ResultDto resultDto = new ResultDto(
                 delta.sourceRefs() != null ? delta.sourceRefs() : List.of(),
                 newSessionVersion,
@@ -255,12 +258,14 @@ public class CommitService {
                 delta.verdict(),
                 persistedText,
                 persistedEvidence,
-                delta.proposal(),
+                persistedProposal,
                 delta.proofs()
         );
         String resultJson = objectMapper.writeValueAsString(resultDto);
         String wsJson = objectMapper.writeValueAsString(delta.nextWorkingState());
-        String nextTitle = "新对话".equals(session.title()) ? formatTitle(ctx.message()) : session.title();
+        String currentPlainTitle = cipherService.decryptIfEncrypted(session.title());
+        String nextPlainTitle = "新对话".equals(currentPlainTitle) ? formatTitle(ctx.message()) : currentPlainTitle;
+        String nextTitle = cipherService.encryptNullable(nextPlainTitle);
 
         jdbcTemplate.update(
                 """
@@ -283,6 +288,24 @@ public class CommitService {
                 ctx.tenantId(), ctx.userId(), ctx.sessionId()
         );
         return true;
+    }
+
+    private ProposalDto encryptProposal(ProposalDto p) {
+        if (p == null) {
+            return null;
+        }
+        return new ProposalDto(
+                p.proposalId(),
+                p.operation(),
+                p.memoryType(),
+                p.key(),
+                p.scope(),
+                cipherService.encryptNullable(p.oldValue()),
+                cipherService.encryptNullable(p.newValue()),
+                cipherService.encryptNullable(p.sourceExcerpt()),
+                p.expectedMemoryVersion(),
+                p.expiresAt()
+        );
     }
 
     @Transactional

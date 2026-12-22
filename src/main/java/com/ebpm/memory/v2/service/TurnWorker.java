@@ -49,6 +49,7 @@ public class TurnWorker {
     private final TurnCoordinator turnCoordinator;
     private final CommitService commitService;
     private final SubjectAccessGuard subjectAccessGuard;
+    private final V2OperationalService operationalService;
     private final ScheduledExecutorService leaseHeartbeatExecutor;
 
     public TurnWorker(
@@ -62,6 +63,23 @@ public class TurnWorker {
             TurnCoordinator turnCoordinator,
             CommitService commitService,
             SubjectAccessGuard subjectAccessGuard) {
+        this(jdbcTemplate, transactionTemplate, properties, cipherService, objectMapper, capabilityRegistry,
+                memoryEngine, turnCoordinator, commitService, subjectAccessGuard, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TurnWorker(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            EbpmProperties properties,
+            CipherService cipherService,
+            ObjectMapper objectMapper,
+            CapabilityRegistry capabilityRegistry,
+            MemoryEngine memoryEngine,
+            TurnCoordinator turnCoordinator,
+            CommitService commitService,
+            SubjectAccessGuard subjectAccessGuard,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) V2OperationalService operationalService) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
         this.properties = properties;
@@ -72,6 +90,7 @@ public class TurnWorker {
         this.turnCoordinator = turnCoordinator;
         this.commitService = commitService;
         this.subjectAccessGuard = subjectAccessGuard;
+        this.operationalService = operationalService;
         this.leaseHeartbeatExecutor = Executors.newSingleThreadScheduledExecutor(r -> {
             Thread t = new Thread(r, "v2-lease-heartbeat");
             t.setDaemon(true);
@@ -146,6 +165,10 @@ public class TurnWorker {
             return true;
         }
 
+        long startedAt = System.nanoTime();
+        String finalStatus = "FAILED";
+        String deltaText = null;
+        TurnCoordinator.TurnExecutionBudget budget = new TurnCoordinator.TurnExecutionBudget(4, 3, claimed.deadline());
         try {
             SubjectAccessGuard.PrincipalState principal = subjectAccessGuard.loadPrincipalState(claimed.tenantId(), claimed.userId());
             if (principal == null) {
@@ -202,7 +225,6 @@ public class TurnWorker {
                 if (!renewLease(claimed)) {
                     throw new StepPlannerClient.StepCallException("LEASE_LOST", "轮次租约已失效，停止执行", false, null);
                 }
-                TurnCoordinator.TurnExecutionBudget budget = new TurnCoordinator.TurnExecutionBudget(4, 3, claimed.deadline());
                 delta = executeWithSingleTransientRetry(ctx, snap, claimed, budget, () -> leaseAlive.get() && renewLease(claimed));
             } finally {
                 heartbeat.cancel(false);
@@ -217,7 +239,11 @@ public class TurnWorker {
                 ArchiveService.enqueueRollingSummaryIfDue(
                         jdbcTemplate, properties, claimed.tenantId(), claimed.userId(), claimed.sessionId()
                 );
+                finalStatus = "COMPLETED";
+            } else {
+                finalStatus = "CANCELLED";
             }
+            deltaText = delta.text();
         } catch (StepPlannerClient.StepCallException ex) {
             commitService.commitFailure(
                     claimed.tenantId(), claimed.userId(), claimed.turnId(), claimed.sessionId(),
@@ -228,6 +254,18 @@ public class TurnWorker {
                     claimed.tenantId(), claimed.userId(), claimed.turnId(), claimed.sessionId(),
                     claimed.attempt(), "INTERNAL_ERROR", "处理轮次失败，请重试"
             );
+        } finally {
+            if (operationalService != null) {
+                long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                long estTokens = budget.estimatedTokens();
+                if (budget.measuredTokens() == 0 && estTokens == 0 && deltaText != null) {
+                    estTokens = Math.max(1L, deltaText.length() / 3L);
+                }
+                operationalService.recordTurnExecution(
+                        claimed.mode(), finalStatus, durationMs,
+                        budget.executedSteps(), budget.retries(), budget.measuredTokens(), estTokens
+                );
+            }
         }
         return true;
     }
@@ -266,6 +304,7 @@ public class TurnWorker {
             if (!leaseCheck.getAsBoolean()) {
                 throw new StepPlannerClient.StepCallException("LEASE_LOST", "轮次租约已失效，停止重试", false, ex);
             }
+            budget.incrementRetries();
             return turnCoordinator.executeLoop(retryCtx, retrySnap, budget, leaseCheck);
         }
     }

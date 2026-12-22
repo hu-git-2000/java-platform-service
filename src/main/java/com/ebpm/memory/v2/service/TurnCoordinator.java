@@ -38,6 +38,10 @@ public class TurnCoordinator {
         private int remainingReads;
         private final Instant deadline;
         private String lastNormalizedLookup;
+        private int executedSteps;
+        private int retries;
+        private long measuredTokens;
+        private long estimatedTokens;
 
         public TurnExecutionBudget(int maxPlannings, int maxReads, Instant deadline) {
             this.remainingPlannings = maxPlannings;
@@ -52,6 +56,22 @@ public class TurnCoordinator {
         public Instant deadline() { return deadline; }
         public String lastNormalizedLookup() { return lastNormalizedLookup; }
         public void setLastNormalizedLookup(String sig) { this.lastNormalizedLookup = sig; }
+        public int executedSteps() { return executedSteps; }
+        public int retries() { return retries; }
+        public void incrementRetries() { retries++; }
+        public long measuredTokens() { return measuredTokens; }
+        public long estimatedTokens() { return estimatedTokens; }
+        public void recordStepUsage(Integer inputTokens, String tokenBasis) {
+            executedSteps++;
+            if (inputTokens == null || inputTokens <= 0) {
+                return;
+            }
+            if ("MEASURED".equalsIgnoreCase(tokenBasis)) {
+                measuredTokens += inputTokens;
+            } else {
+                estimatedTokens += inputTokens;
+            }
+        }
     }
 
     private final JdbcTemplate jdbcTemplate;
@@ -64,6 +84,7 @@ public class TurnCoordinator {
     private final StepPlannerClient stepPlannerClient;
     private final TicketGateway ticketGateway;
     private final SubjectAccessGuard subjectAccessGuard;
+    private final V2OperationalService operationalService;
 
     public TurnCoordinator(
             JdbcTemplate jdbcTemplate,
@@ -76,6 +97,23 @@ public class TurnCoordinator {
             StepPlannerClient stepPlannerClient,
             TicketGateway ticketGateway,
             SubjectAccessGuard subjectAccessGuard) {
+        this(jdbcTemplate, transactionTemplate, cipherService, objectMapper, properties, capabilityRegistry,
+                memoryEngine, stepPlannerClient, ticketGateway, subjectAccessGuard, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TurnCoordinator(
+            JdbcTemplate jdbcTemplate,
+            TransactionTemplate transactionTemplate,
+            CipherService cipherService,
+            ObjectMapper objectMapper,
+            EbpmProperties properties,
+            CapabilityRegistry capabilityRegistry,
+            MemoryEngine memoryEngine,
+            StepPlannerClient stepPlannerClient,
+            TicketGateway ticketGateway,
+            SubjectAccessGuard subjectAccessGuard,
+            @org.springframework.beans.factory.annotation.Autowired(required = false) V2OperationalService operationalService) {
         this.jdbcTemplate = jdbcTemplate;
         this.transactionTemplate = transactionTemplate;
         this.cipherService = cipherService;
@@ -86,6 +124,7 @@ public class TurnCoordinator {
         this.stepPlannerClient = stepPlannerClient;
         this.ticketGateway = ticketGateway;
         this.subjectAccessGuard = subjectAccessGuard;
+        this.operationalService = operationalService;
     }
 
     public ReceiptDto submitTurn(UserContext actor, String idempotencyKey, TurnRequestDto req) {
@@ -95,17 +134,25 @@ public class TurnCoordinator {
 
         String canonicalJson = objectMapper.writeValueAsString(req);
         String bodyHash = cipherService.digestBody(canonicalJson);
-        if (!properties.getV2().isAcceptNewWrites()) {
-            ReceiptDto existing = findExistingTurnByKey(actor, idempotencyKey.trim(), bodyHash);
-            if (existing != null) {
-                return existing;
-            }
+        ReceiptDto alreadyAccepted = findExistingTurnByKey(actor, idempotencyKey.trim(), bodyHash);
+        if (alreadyAccepted != null) {
+            return alreadyAccepted;
+        }
+        boolean writesAccepted = operationalService != null
+                ? operationalService.isWritesAccepted(actor == null ? null : actor.tenantId())
+                : properties.getV2().isAcceptNewWrites();
+        if (!writesAccepted) {
             throw V2ApiException.unavailable("SERVICE_FROZEN", "服务当前处于只读回退状态，已停止接收新请求，已受理轮次将继续处理", true);
         }
         String cipherInput = cipherService.encrypt(canonicalJson);
 
         try {
             return transactionTemplate.execute(status -> doSubmitInTx(actor, idempotencyKey.trim(), bodyHash, cipherInput, req));
+        } catch (V2ApiException ex) {
+            if (ex.getStatus().value() == 429 && operationalService != null) {
+                operationalService.incrementRateLimitedCounter();
+            }
+            throw ex;
         } catch (DataIntegrityViolationException ex) {
             // 并发重复提交同一新会话或同一键时，回滚后重新读取胜出记录
             ReceiptDto existing = findExistingTurnByKey(actor, idempotencyKey.trim(), bodyHash);
@@ -122,20 +169,26 @@ public class TurnCoordinator {
             String bodyHash,
             String cipherInput,
             TurnRequestDto req) {
+        if (operationalService != null && actor != null) {
+            operationalService.lockTenantQuotaInCurrentTx(actor.tenantId());
+        }
         UUID sessionId = req.sessionId();
         if (sessionId == null) {
             ReceiptDto existing = findExistingTurnByKey(actor, requestKey, bodyHash);
             if (existing != null) {
                 return existing;
             }
+            if (operationalService != null && actor != null) {
+                operationalService.enforceWriteRateAndQuotaInCurrentTx(actor.tenantId(), actor.userId(), true);
+            }
             sessionId = UUID.randomUUID();
             jdbcTemplate.update(
                     """
                     INSERT INTO memory_v2.session (
                         id, tenant_id, user_id, title, version, last_seq, covered_seq, working_state, archive_state, archive_epoch
-                    ) VALUES (?, ?, ?, '新对话', 0, 0, 0, '{}'::jsonb, 'ACTIVE', 0)
+                    ) VALUES (?, ?, ?, ?, 0, 0, 0, '{}'::jsonb, 'ACTIVE', 0)
                     """,
-                    sessionId, actor.tenantId(), actor.userId()
+                    sessionId, actor.tenantId(), actor.userId(), cipherService.encryptNullable("新对话")
             );
         } else {
             // 先锁会话行再复查幂等记录，避免已有会话并发重复发送误报 SESSION_BUSY
@@ -157,6 +210,9 @@ public class TurnCoordinator {
             }
             if (!Objects.equals(session.version(), req.expectedSessionVersion())) {
                 throw V2ApiException.conflict("VERSION_CONFLICT", "会话版本已变更，请刷新后重新提交");
+            }
+            if (operationalService != null && actor != null) {
+                operationalService.enforceWriteRateAndQuotaInCurrentTx(actor.tenantId(), actor.userId(), true);
             }
         }
 
@@ -362,6 +418,9 @@ public class TurnCoordinator {
             throw V2ApiException.badRequest("INVALID_REQUEST", "intent 仅支持 AUTO 或 TICKETS");
         }
         validatePage(req.page());
+        if (operationalService != null && actor != null) {
+            operationalService.enforceWriteRateAndQuota(actor.tenantId(), actor.userId(), false);
+        }
 
         List<String> caps = capabilityRegistry.resolveCapabilities(actor, "PRIVATE");
         SubjectAccessGuard.PrincipalState principal = subjectAccessGuard.loadPrincipalState(actor.tenantId(), actor.userId());
@@ -379,10 +438,34 @@ public class TurnCoordinator {
 
         RecallSnapshot snap = memoryEngine.prepare(ctx, "", List.of(), WorkingStateV2.empty());
         Instant deadline = Instant.now().plusSeconds(properties.getV2().getTurnBudgetSeconds());
+        TurnExecutionBudget budget = new TurnExecutionBudget(4, 3, deadline);
+        long startedAt = System.nanoTime();
         TurnDelta delta;
         try {
-            delta = executeLoop(ctx, snap, deadline);
+            delta = executeLoop(ctx, snap, budget, () -> true);
+            if (operationalService != null) {
+                long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                long estToks = budget.estimatedTokens();
+                if (budget.measuredTokens() == 0 && estToks == 0) {
+                    estToks = Math.max(1L, (req.message().length() + (delta.text() == null ? 0 : delta.text().length())) / 3L);
+                }
+                operationalService.recordTurnExecution(
+                        "PRIVATE", "COMPLETED", durationMs,
+                        budget.executedSteps(), budget.retries(), budget.measuredTokens(), estToks
+                );
+            }
         } catch (StepPlannerClient.StepCallException ex) {
+            if (operationalService != null) {
+                long durationMs = (System.nanoTime() - startedAt) / 1_000_000L;
+                long estToks = budget.estimatedTokens();
+                if (budget.measuredTokens() == 0 && estToks == 0) {
+                    estToks = Math.max(1L, req.message().length() / 3L);
+                }
+                operationalService.recordTurnExecution(
+                        "PRIVATE", "FAILED", durationMs,
+                        budget.executedSteps(), budget.retries(), budget.measuredTokens(), estToks
+                );
+            }
             throw V2ApiException.unavailable(ex.getCode(), ex.getMessage(), ex.isRetryable());
         }
 
@@ -456,6 +539,7 @@ public class TurnCoordinator {
             );
 
             StepResponseDto stepResp = stepPlannerClient.decideStep(stepReq);
+            budget.recordStepUsage(stepResp.inputTokens(), stepResp.meter());
             if (Instant.now().isAfter(budget.deadline())) {
                 throw new StepPlannerClient.StepCallException("TURN_TIMEOUT", "轮次执行超出总预算时限", false, null);
             }
@@ -620,7 +704,16 @@ public class TurnCoordinator {
             );
         }
         if (!"TICKETS".equals(result.kind()) || result.evidence() == null) {
-            return result;
+            return new ResultDto(
+                    result.sourceRefs(),
+                    result.sessionVersion(),
+                    result.kind(),
+                    result.verdict(),
+                    cipherService.decryptIfEncrypted(result.text()),
+                    result.evidence(),
+                    decryptProposal(result.proposal()),
+                    result.proofs()
+            );
         }
         SubjectAccessGuard.EvidenceRecord evAccess = subjectAccessGuard.loadAuthorizedEvidence(
                 actor.tenantId(), actor.userId(), result.evidence().queryRef()
@@ -646,7 +739,7 @@ public class TurnCoordinator {
                 (rs, rowNum) -> cipherService.decrypt(rs.getString(1)),
                 actor.tenantId(), actor.userId(), turnId
         );
-        String hydratedText = texts.isEmpty() ? result.text() : texts.getFirst();
+        String hydratedText = texts.isEmpty() ? cipherService.decryptIfEncrypted(result.text()) : texts.getFirst();
         EvidenceDto hydratedEv = new EvidenceDto(
                 result.evidence().queryRef(),
                 result.evidence().source(),
@@ -665,8 +758,26 @@ public class TurnCoordinator {
                 result.verdict(),
                 hydratedText,
                 hydratedEv,
-                result.proposal(),
+                decryptProposal(result.proposal()),
                 result.proofs()
+        );
+    }
+
+    private ProposalDto decryptProposal(ProposalDto p) {
+        if (p == null) {
+            return null;
+        }
+        return new ProposalDto(
+                p.proposalId(),
+                p.operation(),
+                p.memoryType(),
+                p.key(),
+                p.scope(),
+                cipherService.decryptIfEncrypted(p.oldValue()),
+                cipherService.decryptIfEncrypted(p.newValue()),
+                cipherService.decryptIfEncrypted(p.sourceExcerpt()),
+                p.expectedMemoryVersion(),
+                p.expiresAt()
         );
     }
 

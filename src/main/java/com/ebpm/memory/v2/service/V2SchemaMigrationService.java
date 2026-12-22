@@ -22,7 +22,9 @@ public class V2SchemaMigrationService {
     private static final List<MigrationStep> CORE_STEPS = List.of(
             new MigrationStep("V201", "memory_v2 core schema, subject, session, turn", "db/v2/V201__core_schema_session_turn.sql"),
             new MigrationStep("V202", "memory_v2 messages, summaries, memory, proposals, jobs", "db/v2/V202__messages_memory_proposal_jobs.sql"),
-            new MigrationStep("V203", "memory_v2 capability, evidence, request_receipt, audit", "db/v2/V203__capability_evidence_audit.sql")
+            new MigrationStep("V203", "memory_v2 capability, evidence, request_receipt, audit", "db/v2/V203__capability_evidence_audit.sql"),
+            new MigrationStep("V204", "memory_v2 shared ops write freeze table", "db/v2/V204__ops_write_freeze.sql"),
+            new MigrationStep("V205", "memory_v2 encrypted text columns and shared rate limit tables", "db/v2/V205__encrypted_text_and_shared_rate_limit.sql")
     );
 
     private final DataSource dataSource;
@@ -51,6 +53,11 @@ public class V2SchemaMigrationService {
                     "V299_DEMO",
                     "demo ticket date fields, subject sync and demo capabilities",
                     "db/v2/demo/V299__demo_source_and_capabilities.sql"
+            ));
+            applyIfNeeded(new MigrationStep(
+                    "V300_DEMO",
+                    "ensure demo biz_ticket.overdue_days is nullable without default 0",
+                    "db/v2/demo/V300__nullable_overdue_days.sql"
             ));
         }
     }

@@ -32,12 +32,18 @@ public class HealthController {
     @GetMapping("/api/health")
     public Map<String, Object> health() {
         jdbcTemplate.queryForObject("SELECT 1", Integer.class);
+        boolean v2SchemaReady = jdbcTemplate.queryForObject("SELECT to_regclass('memory_v2.turn')", String.class) != null;
+        if (properties.isProdMode()) {
+            Map<String, Object> minimal = new LinkedHashMap<>();
+            minimal.put("status", "UP");
+            minimal.put("v2SchemaReady", v2SchemaReady);
+            return minimal;
+        }
 
         Integer users = safeCount("sys_user");
         Integer flows = safeCount("biz_flow_def");
         Integer tickets = safeCount("biz_ticket");
         boolean schemaReady = users != null && flows != null && tickets != null;
-        boolean v2SchemaReady = jdbcTemplate.queryForObject("SELECT to_regclass('memory_v2.turn')", String.class) != null;
 
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("status", "UP");
